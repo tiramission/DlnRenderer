@@ -69,6 +69,45 @@ public sealed class PicturePresentationTests
     public void Everything_else_is_not(string? mime)
         => Assert.False(PicturePresentation.IsStillImage(new MediaInfo(new Uri("http://host/a")) { MimeType = mime }));
 
+    [Theory]
+    [InlineData("http://host/photo.jpg")]
+    [InlineData("http://host/photo.JPG")]
+    [InlineData("http://host/dir/photo.jpeg")]
+    [InlineData("http://host/photo.png")]
+    [InlineData("http://host/photo.gif")]
+    [InlineData("http://host/photo.bmp")]
+    [InlineData("http://host/photo.webp")]
+    public void An_image_uri_without_any_declared_mime_is_still_an_image(string uri)
+    {
+        // A phone casting from its gallery sends no DIDL metadata, or sends it without protocolInfo.
+        // Without this fallback the file went to Media Foundation as video and came back 0xC00D36C4,
+        // which is exactly what a real control point hit.
+        Assert.True(PicturePresentation.IsStillImage(new MediaInfo(new Uri(uri))));
+    }
+
+    [Theory]
+    [InlineData("http://host/movie.mp4")]
+    [InlineData("http://host/song.mp3")]
+    [InlineData("http://host/stream")]
+    [InlineData("http://host/movie.mp4?format=.jpg")]
+    [InlineData("http://host/a?file=photo.jpg")]
+    public void A_non_image_uri_without_a_mime_is_not_an_image(string uri)
+    {
+        // The query string is deliberately ignored: signed CDN links carry arbitrary text there, and
+        // matching in it would turn a video into a picture.
+        Assert.False(PicturePresentation.IsStillImage(new MediaInfo(new Uri(uri))));
+    }
+
+    [Fact]
+    public void A_declared_mime_wins_over_the_extension()
+    {
+        // A control point that says "video/mp4" for a URL ending in .jpg is describing something the
+        // player can open; believing the extension would send it down the picture path instead.
+        var media = new MediaInfo(new Uri("http://host/clip.jpg")) { MimeType = "video/mp4" };
+
+        Assert.False(PicturePresentation.IsStillImage(media));
+    }
+
     [Fact]
     public void Missing_media_is_not_a_still_image()
     {

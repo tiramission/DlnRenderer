@@ -51,17 +51,54 @@ public static class PicturePresentation
     /// </remarks>
     public static bool IsStillImage(MediaInfo? media)
     {
-        var mime = media?.MimeType;
-        if (string.IsNullOrWhiteSpace(mime))
+        if (media is null)
         {
             return false;
         }
 
-        // image/* covers the gallery case; the bare JPEG/PNG names show up in DIDL from some
-        // control points that omit the type prefix.
-        return mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
-            || mime.Equals("jpeg", StringComparison.OrdinalIgnoreCase)
-            || mime.Equals("jpg", StringComparison.OrdinalIgnoreCase)
-            || mime.Equals("png", StringComparison.OrdinalIgnoreCase);
+        var mime = media.MimeType;
+        if (!string.IsNullOrWhiteSpace(mime))
+        {
+            // image/* covers the gallery case; the bare JPEG/PNG names show up in DIDL from some
+            // control points that omit the type prefix.
+            return mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+                || mime.Equals("jpeg", StringComparison.OrdinalIgnoreCase)
+                || mime.Equals("jpg", StringComparison.OrdinalIgnoreCase)
+                || mime.Equals("png", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // No MIME type: the control point sent no DIDL metadata, or sent it without protocolInfo.
+        // That is not rare - a phone casting from its gallery does exactly this - and without a
+        // fallback the file was treated as video, handed to Media Foundation, and rejected with
+        // 0xC00D36C4. The path is all that is left to go on, and for a still image it is reliable
+        // enough: these extensions are images everywhere, not just in this app.
+        return IsImagePath(media.MediaUri);
+    }
+
+    /// <summary>Image file extensions, checked against the URI's path only.</summary>
+    private static readonly string[] ImageExtensions =
+        [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".avif"];
+
+    /// <remarks>
+    /// The query string is ignored: media URLs routinely carry one, and a signed CDN link can put
+    /// anything in it - matching there would turn a video with <c>?format=.jpg</c> into a picture.
+    /// </remarks>
+    private static bool IsImagePath(Uri uri)
+    {
+        if (!uri.IsAbsoluteUri)
+        {
+            return false;
+        }
+
+        var path = uri.AbsolutePath;
+        foreach (var extension in ImageExtensions)
+        {
+            if (path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
