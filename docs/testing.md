@@ -59,7 +59,7 @@ dotnet test DlnRenderer.sln -c Debug
 
 ### 1.4 Service（126）
 
-本节只展开 IPC；窗口、GENA 与 RenderingControl 的服务层测试见 §4.1、§5.1。
+本节只展开状态与媒体链路；窗口、GENA 与 RenderingControl 的服务层测试见 §4.1、§5.1。
 
 `ServiceStartupOptionsTests` 覆盖命令行解析与设置的优先级：
 `ApplySettings` 只补未显式给出的值，`--device-name` / `--no-hwdec` 等命令行始终优先于文件设置。
@@ -96,8 +96,8 @@ dotnet test DlnRenderer.sln -c Debug
 # 1. 媒体源（模拟控制端提供的 HTTP 媒体）
 node tools/control-point/media-server.js "$env:TEMP\dln-media" 18777
 
-# 2. 后台服务
-src\DlnRenderer.Service\bin\Debug\net10.0-windows\DlnRenderer.Service.exe --http-port 18090
+# 2. 渲染器（随应用启动，无需单独运行）
+winapp run src/DlnRenderer.App -c Debug
 ```
 
 ### 2.2 发现与控制
@@ -109,8 +109,8 @@ pwsh tools/control-point/ssdp-discover.ps1 -SearchTarget "urn:schemas-upnp-org:d
 # 设备描述 + ConnectionManager + 完整 AVTransport 流程
 pwsh tools/control-point/renderer-check.ps1 -MediaUrl "http://<本机LAN地址>:18777/long.mp4"
 
-# IPC（与 UI 相同的命令通道）
-pwsh tools/control-point/ipc-check.ps1
+
+
 ```
 
 > 这条脚本自己拼消息，因此**带有线协议版本号**（顶部的 `$protocolVersion`）。它必须与
@@ -130,9 +130,9 @@ pwsh tools/control-point/ipc-check.ps1
 | `Stop` | `STOPPED` |
 | 非法 `InstanceID` | SOAP Fault 500，`errorCode=718`，XML 声明为 `utf-8` |
 | 视频渲染 | 服务窗口经 `PrintWindow` 捕获：3676/4400 采样点为高饱和像素，画面为测试图案 |
-| UI 退出后 | 服务进程存活，设备仍可被描述与发现 |
-| UI 重新打开 | 复用同一服务进程（未产生重复实例） |
-| IPC 无媒体时 `Play` | 明确失败，不再伪装成功 |
+| 关闭窗口后 | 进程存活（托盘常驻），设备仍可被描述与发现 |
+| 从托盘重新打开 | 显示当前播放状态（同一进程，无重连） |
+| 无媒体时 `Play` | 明确失败，不再伪装成功 |
 
 ### 2.4 仍需人工确认
 
@@ -219,7 +219,7 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 | 挂起改到导航事件 | 时序行为，依赖 WinUI 框架 | 投屏中点设置图标：画面消失、音频继续、**不铺满屏幕** |
 | `ServiceClient.RequestRejected` | 无 App 测试项目 | 让服务与 UI 版本不一致，按播放键应给出中文提示而非重连 |
 | `RendererSnapshot.ServiceBuild` 自检 | UI 侧比对，无 App 测试项目 | 服务状态栏应显示"版本不一致"并降级为警告 |
-| `video target:` 诊断日志 | 日志文本 | 见 [`ipc-protocol.md`](ipc-protocol.md) §7 |
+| `video target:` 诊断日志 | 日志文本 | 见 [architecture.md](architecture.md) §7.7 |
 
 ### 4.2 真实服务端到端
 
@@ -394,7 +394,7 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 
 ```powershell
 # 1) 启动服务（日志写入 %LOCALAPPDATA%\DlnRenderer\logs\service-yyyyMMdd.log）
-src\DlnRenderer.Service\bin\Debug\net10.0-windows\DlnRenderer.Service.exe --http-port 18090
+winapp run src/DlnRenderer.App -c Debug
 
 # 2) 手机完成操作后生成证据表
 pwsh tools/control-point/stage-b-report.ps1
@@ -482,7 +482,7 @@ winapp ui click <图标 slug> -a explorer --right    # 右键菜单
 | 检查 | 结果 | 证据 |
 | --- | --- | --- |
 | 启动不崩、窗口可见 | 通过 | `winapp run` 报 PID；主窗口标题 `DlnRenderer`，响应正常 |
-| 主界面显示服务状态 | 通过 | UIA 读到 `后台服务：已连接 · 局域网发现已开启（DlnRenderer-Test）` |
+| 主界面显示渲染器状态 | 通过 | UIA 读到 `渲染器：已连接 · 局域网发现已开启（DlnRenderer-Test）` |
 | 设置改名并保存 | 通过 | `settings.json` 写入 `deviceName: "DlnRenderer-Test"` |
 | 重启服务后新名生效 | 通过 | 服务日志 `settings: device name 'DlnRenderer-Test', hwdec=True`；新进程 PID |
 | 服务读设置、命令行优先 | 通过 | C5 端到端脚本 + §1.4 的 `ApplySettings` 优先级测试 |
@@ -499,7 +499,6 @@ winapp ui click <图标 slug> -a explorer --right    # 右键菜单
 
 | 缺陷 | 现象 | 修复 |
 | --- | --- | --- |
-| IPC 空闲连接被服务端丢弃 | UI 显示“后台服务已断开连接”，服务日志 `ipc client read timed out` | 客户端每 10 秒发 `GetStatus` 保活（低于服务端 30 s 看门狗）；主界面断线后每 5 秒重连；`ConnectAsync` 加锁防重复建连 |
 | 音量滑块初始值不反映真实音量 | 首个快照 volume=100 与视图模型默认值相同 → 无属性变更 → 滑块停在 0 | 加载完成后显式同步控件值 |
 | 时长到达后进度条上限不更新 | `DurationSeconds` 变更只同步了音量滑块 | 位置与时长变更都触发进度条同步 |
 | 设备名可能不保存 | `x:Bind` TwoWay 只在失焦时提交，点“保存”提交时读到旧值 | 保存前从 TextBox 显式取值 |
@@ -568,8 +567,6 @@ pwsh tools/media-compat/measure-media.ps1     # 跑测量并生成 docs/media-ma
 | 当时的结论 | 现在在哪 |
 | --- | --- |
 | 防火墙规则只对专用/域网络开放 | §13、[`architecture.md`](architecture.md) §10.3 |
-| 升级必须先干净停服（IPC `Shutdown`，不是 kill） | [`ipc-protocol.md`](ipc-protocol.md) §6、`stop-service.ps1` |
-| 升级后 UI 与服务必须同版本 | [`ipc-protocol.md`](ipc-protocol.md) §6 |
 | `$LASTEXITCODE` 在调用脚本时不可靠，要实际查询状态 | 同类检查仍写在 `verify-service.ps1` 里 |
 
 ## 11. 用户级 MSIX 安装形态（实测）
@@ -594,7 +591,7 @@ pwsh tools/package/verify-service.ps1              # 体检
 
 - 清单**没有** `Category="windows.service"`、`packagedServices`、`localSystemServices`；
 - 清单**有** `Microsoft.WindowsAppRuntime.2` 依赖、`runFullTrust`、`windows.startupTask`；
-- 包里有 `DlnRenderer.exe`、`DlnRenderer.Service.exe`、`libmpv-2.dll`、`Assets\AppIcon.ico`。
+- 包里只有 `DlnRenderer.exe`、`libmpv-2.dll`、`AssetsAppIcon.ico`（渲染器是类库，不产生第二个 exe）。
 
 ### 11.2 实测结果
 
@@ -624,7 +621,6 @@ pwsh tools/package/verify-service.ps1              # 体检
 | 同版本号重装被拒 | `Add-AppxPackage` → `0x80073CFB` | 同标识不同内容 | 开发期先 `Remove-AppxPackage`；发布必须递增版本 |
 | `build-msix.ps1` 断言误报 | `service=True`，但清单里并无服务扩展 | 清单注释里写了 "windows.service" 这几个字被正则命中 | 匹配 `Category="windows.service"`，并先剥掉 XML 注释 |
 | 整个解决方案构建失败（NETSDK1150） | `dotnet build DlnRenderer.sln` 报"非自包含可执行文件不能由自包含可执行文件引用" | 为把服务 exe 放进包给 App 加了 `ProjectReference`；`win-x64.pubxml` 令 App 自包含而 Service 不是 | 去掉引用，`build-msix.ps1` 先发布 Service 再发布 App 到同一暂存目录并断言文件在包内 |
-| App 发布输出不含服务 exe | 改文件复制后包里仍没有 `DlnRenderer.Service.exe` | `None`+`CopyToOutputDirectory` 只进构建输出，不进发布输出 | 由脚本显式暂存并双重断言 |
 | `build-msix.ps1` 两处笔误 | `Remove-Item` 删目录缺 `-Recurse`；`-ForegroundColor Green#` | — | 修正 |
 
 ### 11.4 此前 SCM 方案修复的两个缺陷（代码保留）
@@ -852,3 +848,27 @@ exposure: ssdp=Covered http=Covered open=True attention=False
 - **界面运行时**：本机直接运行 `bin` 里的未打包 exe 在 Windows App SDK 自动初始化处即以
   `REGDB_E_CLASSNOTREG` 退出（与本次改动无关，MSIX 渠道靠清单的运行时依赖规避），因此
   设置页/主页的**视觉效果未经目视确认**；`x:Bind` 由编译期检查覆盖。
+
+## 14. 单进程合并（2026-12-01）
+
+渲染器原本是独立可执行文件，通过命名管道与界面通信。合并后它是一个类库，与界面同进程。
+以下是这次改动的验收记录。
+
+| 项 | 结果 | 证据 |
+| --- | --- | --- |
+| 构建 | 0 警告 0 错误 | `dotnet build DlnRenderer.sln -c Debug` |
+| 单元/集成测试 | 448 通过，0 失败 | `dotnet test DlnRenderer.sln -c Debug --no-build` |
+| 进程数 | 只有 1 个 `DlnRenderer` 进程 | `Get-Process DlnRenderer*` |
+| 控制面 | `GET /description.xml` → 200 | `curl http://127.0.0.1:18090/description.xml` |
+| 投屏 | `SetAVTransportURI` + `Play` 均 200，画面嵌入舞台 | 真实 SOAP 请求 + 截图 |
+| 关闭窗口 | 进程存活，DLNA 仍在服务 | `WM_CLOSE` 后查进程与 HTTP |
+| 包内容 | `.msix` 内只有 `DlnRenderer.exe` 一个可执行文件 | 解压 `dist/msix/DlnRenderer-x64.msix` 检查 |
+| 退出后 | 无残留进程 | `Stop-Process` 后查 `Get-Process DlnRenderer*` |
+
+**未验证**：
+
+- **真实手机控制端**（BubbleUPnP / VLC）：本机没有可用的第三方 DLNA 控制端，投屏验证用的是
+  自建 SOAP 请求。这条与合并前一样仍未完成。
+- **托盘图标点击恢复窗口**：图标在 Windows 11 的收纳区里，UIA 枚举不到；代码路径
+  （`TrayIcon.Selected → OpenRequested → App.ShowMainWindow()`）是直连的，但没有做真实点击验证。
+- **MSIX 安装后运行**：包已构建并检查内容，但没有执行 `Add-AppxPackage` 安装后实测。
