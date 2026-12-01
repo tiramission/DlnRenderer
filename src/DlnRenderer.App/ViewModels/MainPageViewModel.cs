@@ -23,7 +23,16 @@ namespace DlnRenderer.ViewModels;
 /// </remarks>
 public sealed class MainPageViewModel : ObservableObject, IDisposable
 {
-    private readonly DispatcherQueue _dispatcher = DispatcherQueue.GetForCurrentThread();
+    /// <summary>
+    /// Runs <paramref name="action"/> on the UI thread.
+    /// </summary>
+    /// <remarks>
+    /// A delegate rather than a DispatcherQueue: the status event arrives on the player's thread and
+    /// must be marshalled, but taking the queue out of the constructor is what lets the view model be
+    /// constructed without a running WinUI application.
+    /// </remarks>
+    private readonly Action<Action> _dispatch;
+    private readonly IAppContext _app;
     private RendererSession? _session;
     private readonly CancellationTokenSource _lifetime = new();
     private bool _disposed;
@@ -51,13 +60,32 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     private ImageSource? _coverImage;
     private Uri? _coverUri;
 
+    /// <summary>Creates the view model over the running application.</summary>
     public MainPageViewModel()
+        : this(AppServices.Instance, dispatch: action => DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() => action()))
     {
-        App.Firewall.Changed += OnFirewallChanged;
+    }
+
+    /// <summary>
+    /// Creates the view model over <paramref name="app"/>.
+    /// </summary>
+    /// <remarks>
+    /// The dependency is explicit so a test can construct this without a WinUI application, a live
+    /// player or a real firewall probe.
+    /// </remarks>
+    public MainPageViewModel(IAppContext app, Action<Action> dispatch)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(dispatch);
+
+        _app = app;
+        _dispatch = dispatch;
+
+        _app.Firewall.Changed += OnFirewallChanged;
 
         // Bound here rather than at construction so a renderer restart can hand over a new session
         // without rebuilding the page - and therefore without re-running every x:Bind in the XAML.
-        Attach(App.Session);
+        Attach(_app.Session);
     }
 
     /// <summary>
@@ -93,7 +121,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     }
 
     private void OnStatusChanged(PlaybackStatus status)
-        => _dispatcher.TryEnqueue(() => ApplyStatus(status));
+        => _dispatch(() => ApplyStatus(status));
 
     public string ServiceText { get => _serviceText; private set => SetProperty(ref _serviceText, value); }
 
@@ -186,14 +214,14 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     /// True when the service is connected but the Windows firewall does not let control points reach
     /// it: discovery silently fails, which from the user's side is indistinguishable from a crash.
     /// </summary>
-    public bool ShowsFirewallWarning => IsConnected && App.Firewall.Exposure.NeedsAttention;
+    public bool ShowsFirewallWarning => IsConnected && _app.Firewall.Exposure.NeedsAttention;
 
     /// <summary>Names the ports that are not open, so the fix is obvious without reading logs.</summary>
     public string FirewallWarningText
     {
         get
         {
-            var exposure = App.Firewall.Exposure;
+            var exposure = _app.Firewall.Exposure;
             var ports = new List<string>(2);
             if (exposure.Ssdp is FirewallPortState.Missing or FirewallPortState.ProfileBlocked)
             {
@@ -298,7 +326,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     }
 
     private void OnFirewallChanged(object? sender, EventArgs e)
-        => _dispatcher.TryEnqueue(NotifyFirewallChanged);
+        => _dispatch(NotifyFirewallChanged);
 
     private void NotifyFirewallChanged()
     {
@@ -337,8 +365,8 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         IsConnected = true;
         NotifyFirewallChanged();
 
-        var deviceName = App.Settings.DeviceName;
-        ServiceText = App.Renderer?.DiscoveryActive == true
+        var deviceName = _app.Settings.DeviceName;
+        ServiceText = _app.DiscoveryActive
             ? $"渲染器：已连接 · 局域网发现已开启（{deviceName}）"
             : $"渲染器：已连接 · 发现未开启（{deviceName}）";
 
@@ -346,7 +374,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
 
         var media = status.Media;
 
-        EngineText = $"播放内核 {PlaybackEngineInfo.DisplayName(App.Settings.PlaybackEngine)}";
+        EngineText = $"播放内核 {PlaybackEngineInfo.DisplayName(_app.Settings.PlaybackEngine)}";
 
         HasMedia = media is not null;
         IsPlaying = status.State == PlaybackState.Playing;
@@ -376,7 +404,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         {
             MediaKind.Video => "视频 · 画面显示在渲染器窗口中",
             MediaKind.Audio => "音频",
-            _ => App.Renderer?.DiscoveryActive == true
+            _ => _app.DiscoveryActive
                 ? $"等待投屏 · 设备名 {deviceName}"
                 : "等待 DLNA 控制端推送媒体",
         };
@@ -405,7 +433,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             ErrorText = string.Empty;
         }
 
-        RefreshFirewall(App.Renderer?.ControlUrl);
+        RefreshFirewall(_app.ControlUrl);
     }
 
 
@@ -416,16 +444,16 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     private void RefreshFirewall(string? controlUrl)
     {
         var port = PortFromControlUrl(controlUrl);
-        if (port is { } value && value != App.Firewall.HttpPort)
+        if (port is { } value && value != _app.Firewall.HttpPort)
         {
-            App.Firewall.HttpPort = value;
-            _ = App.Firewall.RefreshAsync();
+            _app.Firewall.HttpPort = value;
+            _ = _app.Firewall.RefreshAsync();
             return;
         }
 
-        if (!App.Firewall.Exposure.IsKnown && !App.Firewall.IsProbing)
+        if (!_app.Firewall.Exposure.IsKnown && !_app.Firewall.IsProbing)
         {
-            _ = App.Firewall.RefreshAsync();
+            _ = _app.Firewall.RefreshAsync();
         }
     }
 
@@ -506,7 +534,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             session.TransportEventRaised -= OnStatusChanged;
         }
 
-        App.Firewall.Changed -= OnFirewallChanged;
+        _app.Firewall.Changed -= OnFirewallChanged;
 
         // Cancelled but not disposed: an in-flight connection attempt may still read the token, and
         // a completed attempt would then observe ObjectDisposedException on the way out.

@@ -18,7 +18,7 @@ namespace DlnRenderer.Services;
 /// seconds, but it must still never block a frame) and publishes back through the dispatcher.
 /// </para>
 /// </remarks>
-public sealed class FirewallMonitor
+public sealed class FirewallMonitor : IFirewallMonitor
 {
     private readonly DispatcherQueue _dispatcher;
     private readonly object _gate = new();
@@ -39,7 +39,7 @@ public sealed class FirewallMonitor
     public bool IsProbing { get; private set; }
 
     /// <summary>
-    /// Port the service advertises, taken from its control URL once it reports one. Until then the
+    /// Port the renderer advertises, taken from its control URL once it reports one. Until then the
     /// documented default is used, which is also what the firewall scripts assume.
     /// </summary>
     public int HttpPort

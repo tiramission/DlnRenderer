@@ -18,6 +18,8 @@ namespace DlnRenderer.ViewModels;
 /// </remarks>
 public sealed class SettingsViewModel : ObservableObject
 {
+    private readonly IAppContext _app;
+
     private string _deviceName;
     private bool _startWithWindows;
     private bool _closeToTray;
@@ -30,11 +32,27 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _busy;
     private bool _firewallBusy;
 
+    /// <summary>Creates the view model over the running application.</summary>
     public SettingsViewModel()
+        : this(AppServices.Instance)
     {
-        App.Firewall.Changed += OnFirewallChanged;
+    }
 
-        var settings = App.Settings;
+    /// <summary>
+    /// Creates the view model over <paramref name="app"/>.
+    /// </summary>
+    /// <remarks>
+    /// The dependency is explicit so a test can construct this without a WinUI application, a real
+    /// settings file or a firewall probe.
+    /// </remarks>
+    public SettingsViewModel(IAppContext app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        _app = app;
+
+        _app.Firewall.Changed += OnFirewallChanged;
+
+        var settings = _app.Settings;
         _deviceName = settings.DeviceName;
         _startWithWindows = settings.StartWithWindows;
         _closeToTray = settings.CloseToTray;
@@ -196,7 +214,7 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get
         {
-            var saved = App.Settings;
+            var saved = _app.Settings;
             return !string.Equals((DeviceName ?? string.Empty).Trim(), saved.DeviceName, StringComparison.Ordinal)
                 || StartWithWindows != saved.StartWithWindows
                 || CloseToTray != saved.CloseToTray
@@ -230,8 +248,8 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get
         {
-            var exposure = App.Firewall.Exposure;
-            if (_firewallBusy || App.Firewall.IsProbing)
+            var exposure = _app.Firewall.Exposure;
+            if (_firewallBusy || _app.Firewall.IsProbing)
             {
                 return "正在检查防火墙…";
             }
@@ -268,7 +286,7 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get
         {
-            var exposure = App.Firewall.Exposure;
+            var exposure = _app.Firewall.Exposure;
             if (!exposure.IsKnown)
             {
                 return "防火墙策略读不出来。如果控制端发现不了本设备，请用管理员 PowerShell 运行 tools/package/firewall-rules.ps1。";
@@ -290,15 +308,15 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    public bool CanRefreshFirewall => !_firewallBusy && !App.Firewall.IsProbing;
+    public bool CanRefreshFirewall => !_firewallBusy && !_app.Firewall.IsProbing;
 
     /// <summary>
     /// Also offered when the policy could not be read: the rules are idempotent and named, so adding
     /// them is a safe escape hatch for someone whose device is simply not showing up.
     /// </summary>
     public bool CanAllowDiscovery => !_firewallBusy
-        && !App.Firewall.IsProbing
-        && (App.Firewall.Exposure.NeedsAttention || !App.Firewall.Exposure.IsKnown);
+        && !_app.Firewall.IsProbing
+        && (_app.Firewall.Exposure.NeedsAttention || !_app.Firewall.Exposure.IsKnown);
 
     /// <summary>Which deployment shape is running; the settings that apply differ between them.</summary>
     public string DeploymentText => StartupRegistration.IsPackaged ? "MSIX 用户级包" : "开发运行（未打包）";
@@ -384,14 +402,14 @@ public sealed class SettingsViewModel : ObservableObject
                 return;
             }
 
-            var saved = App.SettingsStore.Save(settings);
+            var saved = _app.SettingsStore.Save(settings);
             if (!saved.Success)
             {
                 Show(saved.Error ?? "无法保存设置。", isError: true);
                 return;
             }
 
-            App.ReloadSettings();
+            _app.ReloadSettings();
             DeviceName = settings.DeviceName;
 
             // The display mode is a window concern rather than a player one, so it is applied live
@@ -408,8 +426,8 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Re-probes the firewall; the result arrives through <see cref="App.Firewall"/>.</summary>
-    public Task RefreshFirewallAsync() => App.Firewall.RefreshAsync();
+    /// <summary>Re-probes the firewall; the result arrives through the monitor's Changed event.</summary>
+    public Task RefreshFirewallAsync() => _app.Firewall.RefreshAsync();
 
     /// <summary>
     /// Adds the inbound rules through one UAC prompt. A refused prompt, a refused policy or a probe
@@ -428,7 +446,7 @@ public sealed class SettingsViewModel : ObservableObject
 
         try
         {
-            var (succeeded, message) = await App.Firewall.AllowDiscoveryAsync();
+            var (succeeded, message) = await _app.Firewall.AllowDiscoveryAsync();
             Show(message, isError: !succeeded);
         }
         finally
@@ -439,7 +457,7 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     /// <summary>Detaches from the shared monitor; the page is recreated on every navigation.</summary>
-    public void Dispose() => App.Firewall.Changed -= OnFirewallChanged;
+    public void Dispose() => _app.Firewall.Changed -= OnFirewallChanged;
 
     private void OnFirewallChanged(object? sender, EventArgs e) => NotifyFirewallChanged();
 
@@ -471,7 +489,7 @@ public sealed class SettingsViewModel : ObservableObject
         {
             Show("正在重启播放器…", isError: false);
 
-            var restarted = await App.RestartRendererAsync().ConfigureAwait(true);
+            var restarted = await _app.RestartRendererAsync().ConfigureAwait(true);
             Show(
                 restarted ? "播放器已重启，新设置已生效。" : "播放器未能重启，请查看诊断日志。",
                 isError: !restarted);
@@ -486,7 +504,7 @@ public sealed class SettingsViewModel : ObservableObject
     public async Task ExitAsync()
     {
         Show("正在退出…", isError: false);
-        await App.ExitApplicationAsync();
+        await _app.ExitApplicationAsync();
     }
 
     /// <summary>
@@ -497,9 +515,9 @@ public sealed class SettingsViewModel : ObservableObject
     /// the page carries it anyway. Failing the save because the presenter is momentarily unavailable
     /// would block a change the user can see applied a moment later.
     /// </remarks>
-    private static Task ApplyDisplayModeAsync(DisplayMode mode)
+    private Task ApplyDisplayModeAsync(DisplayMode mode)
     {
-        App.Session?.SetVideoTarget(new VideoTarget { Mode = mode });
+        _app.SetVideoTarget(new VideoTarget { Mode = mode });
         return Task.CompletedTask;
     }
 
