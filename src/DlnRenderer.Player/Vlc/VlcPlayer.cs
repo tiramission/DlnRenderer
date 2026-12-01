@@ -651,7 +651,14 @@ public sealed class VlcPlayer : IMediaPlayer
 
     private void OnVolumeChanged(object? sender, MediaPlayerVolumeChangedEventArgs e)
     {
-        var volume = (int)Math.Round(Math.Clamp(e.Volume, 0, 100));
+        // A null answer means libvlc has no audio output to report on; the value the user asked for
+        // stays as it is. The notification carries a 0-1 fraction, not a percentage - see
+        // VlcVolume.FromNotification for why that distinction broke the volume control outright.
+        if (VlcVolume.FromNotification(e.Volume) is not { } volume)
+        {
+            return;
+        }
+
         lock (_gate)
         {
             _volume = volume;

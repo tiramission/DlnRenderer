@@ -61,3 +61,64 @@ public static class VlcStateMapper
         return PlaybackState.Stopped;
     }
 }
+
+/// <summary>
+/// Interprets the volume libvlc reports.
+/// </summary>
+/// <remarks>
+/// Kept apart from <see cref="VlcPlayer"/> so the rules can be tested without loading libvlc.
+/// </remarks>
+public static class VlcVolume
+{
+    /// <summary>
+    /// Converts the volume carried by libvlc's change notification to the renderer's 0-100 scale, or
+    /// null when libvlc has no answer to give.
+    /// </summary>
+    /// <remarks>
+    /// Two libvlc facts make this necessary, both verified against libvlc 3.0.21:
+    /// <list type="number">
+    /// <item>
+    /// <see cref="LibVLCSharp.Shared.MediaPlayerVolumeChangedEventArgs.Volume"/> is a <b>fraction</b>
+    /// (0.0-1.0), not a percentage, even though <c>MediaPlayer.Volume</c> is 0-100. Reading it as a
+    /// percentage made 40% arrive as 0.4 and round to <b>0</b> - so every volume change was
+    /// immediately overwritten with silence and pushed back to the UI, which is why the slider
+    /// snapped to the far left on release.
+    /// </item>
+    /// <item>
+    /// The notification is raised from libvlc's own thread, so it lands after
+    /// <c>SetVolumeAsync</c> stored the requested value. Whatever this returns wins.
+    /// </item>
+    /// <item>
+    /// -1 means "no audio output to ask about" - nothing loaded, or a medium with no audio track.
+    /// That is unavailable, not silent, so it must not overwrite the requested value either.
+    /// </item>
+    /// </list>
+    /// </remarks>
+    public static int? FromNotification(double reported)
+    {
+        if (reported < 0)
+        {
+            return null;
+        }
+
+        return (int)Math.Round(Math.Clamp(reported, 0, 1) * 100);
+    }
+
+    /// <summary>
+    /// Converts a volume read back from <c>MediaPlayer.Volume</c> (0-100), or null when it is
+    /// unavailable.
+    /// </summary>
+    /// <remarks>
+    /// Only for the property, never for the notification - the two use different scales. libvlc
+    /// reports -1 while no audio output exists, which is not silence.
+    /// </remarks>
+    public static int? FromProperty(int reported)
+    {
+        if (reported < 0)
+        {
+            return null;
+        }
+
+        return Math.Min(reported, 100);
+    }
+}
