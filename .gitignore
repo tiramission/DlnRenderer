@@ -525,3 +525,4 @@ local.settings.json
 # are part of the build configuration, so track them (the dotnet template ignores
 # *.pubxml because web deploy profiles can embed credentials).
 !src/*/Properties/PublishProfiles/*.pubxml
+screenshot.png
