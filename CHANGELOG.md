@@ -59,6 +59,9 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
 
 ### 改进
 
+- **控制栏显示当前投屏类型与分辨率。** 投屏时右下角读作「视频 · 640×360」或「图片 · 640×360」，
+  停止后消失。视频尺寸来自播放器的 `PlaybackSession.NaturalVideoWidth/Height`；图片不走播放器，
+  尺寸来自 `BitmapImage` 解码后的 `PixelWidth/Height`，并忽略已被替换的那张图的迟到回调。
 - **静态图片可以投屏了。** 之前是明确拒绝（Media Foundation 打不开图片），现在由 XAML 的
   `Image` 元素呈现，与 `MediaPlayerElement` 互斥显示——`BitmapImage` 能直接从 HTTP URI 解码，
   封面图一直就是这么做的，所以没有引入任何新依赖。播放器侧只做三件事：接受加载、报告

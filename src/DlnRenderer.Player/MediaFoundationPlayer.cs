@@ -379,17 +379,42 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
     /// </remarks>
     private MediaKind DetectKind()
     {
+        var session = _player.PlaybackSession;
         try
         {
-            return _player.PlaybackSession.NaturalVideoWidth > 0
-                && _player.PlaybackSession.NaturalVideoHeight > 0
-                ? MediaKind.Video
-                : MediaKind.Audio;
+            var width = (int)session.NaturalVideoWidth;
+            var height = (int)session.NaturalVideoHeight;
+
+            return width > 0 && height > 0 ? MediaKind.Video : MediaKind.Audio;
         }
         catch (Exception)
         {
             // A session that is mid-teardown throws; leaving the kind alone is the safe answer.
             return MediaKind.Unknown;
+        }
+    }
+
+    /// <summary>
+    /// The opened stream's pixel size, or null when there is none to report.
+    /// </summary>
+    /// <remarks>
+    /// Null covers three cases the caller does not need to tell apart: audio, a video that has not
+    /// opened yet, and a session being torn down (reading it then throws). A still image also lands
+    /// here, because it never becomes a source - the UI reports that size itself.
+    /// </remarks>
+    private VideoSize? ReadVideoSize()
+    {
+        try
+        {
+            var session = _player.PlaybackSession;
+            var width = (int)session.NaturalVideoWidth;
+            var height = (int)session.NaturalVideoHeight;
+
+            return width > 0 && height > 0 ? new VideoSize(width, height) : null;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 
@@ -534,6 +559,7 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
             State = _publisher.State,
             Media = media,
             MediaKind = ResolveKind(media),
+            VideoSize = ReadVideoSize(),
             Position = position < TimeSpan.Zero ? TimeSpan.Zero : position,
             Duration = duration > TimeSpan.Zero ? duration : null,
             Volume = (int)Math.Round(Math.Clamp(_player.Volume, 0.0, 1.0) * 100),

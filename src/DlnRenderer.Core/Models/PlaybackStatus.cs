@@ -21,6 +21,16 @@ public sealed record PlaybackStatus
     /// <summary>Streams actually present in the loaded media, as reported by the player.</summary>
     public MediaKind MediaKind { get; init; } = MediaKind.Unknown;
 
+    /// <summary>
+    /// Pixel size of the picture, when there is one.
+    /// </summary>
+    /// <remarks>
+    /// Null for audio, and for a video whose source has not reported its size yet - Media Foundation
+    /// only knows it after the stream opens. Still images are not covered here either: they never reach
+    /// the player, so the UI fills that in from the decoded bitmap.
+    /// </remarks>
+    public VideoSize? VideoSize { get; init; }
+
     /// <summary>Player volume in the range 0-100. This is the player's own volume, not the Windows master volume.</summary>
     public int Volume { get; init; } = 100;
 

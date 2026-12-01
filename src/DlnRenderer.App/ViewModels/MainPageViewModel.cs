@@ -58,6 +58,8 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     private ImageSource? _imageSource;
     private Uri? _imageSourceUri;
     private Uri? _mediaUri;
+    private VideoSize? _stillImageSize;
+    private VideoSize? _playerVideoSize;
     private bool _isConnected;
     private ImageSource? _coverImage;
     private Uri? _coverUri;
@@ -198,7 +200,8 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(StandbyVisibility));
             OnPropertyChanged(nameof(PlayerElementVisibility));
             OnPropertyChanged(nameof(ImageVisibility));
-            OnPropertyChanged(nameof(PlayerElementVisibility));
+            OnPropertyChanged(nameof(MediaKindText));
+            OnPropertyChanged(nameof(MediaKindVisibility));
         }
     }
 
@@ -279,8 +282,105 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             }
 
             _imageSourceUri = _mediaUri;
-            _imageSource = _mediaUri is null ? null : new BitmapImage(_mediaUri);
+            _imageSource = _mediaUri is null ? null : CreateBitmap(_mediaUri);
             return _imageSource;
+        }
+    }
+
+    /// <summary>
+    /// Builds the bitmap and picks up its pixel size once it has decoded.
+    /// </summary>
+    /// <remarks>
+    /// <c>BitmapImage</c> decodes asynchronously, so <c>PixelWidth</c> is zero until <c>ImageOpened</c>
+    /// fires. The size is read then and pushed into the status line, which is why the caption can show
+    /// a picture's resolution without the player ever seeing the image.
+    /// </remarks>
+    private BitmapImage CreateBitmap(Uri uri)
+    {
+        var bitmap = new BitmapImage(uri);
+        bitmap.ImageOpened += (sender, _) =>
+        {
+            if (sender is not BitmapImage opened)
+            {
+                return;
+            }
+
+            // Ignore a late decode of a picture that has already been replaced: casting several
+            // images in a row would otherwise show the previous one's size.
+            if (!ReferenceEquals(opened, _imageSource))
+            {
+                return;
+            }
+
+            ImageSize = new VideoSize((int)opened.PixelWidth, (int)opened.PixelHeight);
+        };
+
+        bitmap.ImageFailed += (_, _) => ImageSize = null;
+        return bitmap;
+    }
+
+    /// <summary>Whether the media-type caption belongs on screen.</summary>
+    public Visibility MediaKindVisibility
+        => string.IsNullOrEmpty(MediaKindText) ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>Pixel size of the picture on screen, from whichever side produced it.</summary>
+    /// <remarks>
+    /// Video sizes come from the player through <see cref="PlaybackStatus.VideoSize"/>; still images
+    /// never reach the player, so their size arrives from the decoded bitmap instead. One property so
+    /// the view has a single thing to format.
+    /// </remarks>
+    public VideoSize? ImageSize
+    {
+        get => IsStillImage ? _stillImageSize : _playerVideoSize;
+        private set
+        {
+            if (IsStillImage)
+            {
+                if (_stillImageSize == value)
+                {
+                    return;
+                }
+
+                _stillImageSize = value;
+            }
+            else
+            {
+                if (_playerVideoSize == value)
+                {
+                    return;
+                }
+
+                _playerVideoSize = value;
+            }
+
+            OnPropertyChanged(nameof(ImageSize));
+            OnPropertyChanged(nameof(MediaKindText));
+        }
+    }
+
+    /// <summary>
+    /// The status-line caption: what is on screen, and at what size.
+    /// </summary>
+    /// <remarks>
+    /// Reads as "视频 · 1920×1080" or "图片 · 640×360". Built here rather than in XAML because it is a
+    /// sentence assembled from three values, and a StackPanel of three TextBlocks with separators is
+    /// harder to keep right than one string.
+    /// </remarks>
+    public string MediaKindText
+    {
+        get
+        {
+            if (!ShowsVideo)
+            {
+                return string.Empty;
+            }
+
+            var kind = IsStillImage ? "图片" : "视频";
+            var size = ImageSize;
+
+            return size is { IsKnown: true } known
+                ? $"{kind} · {known.Width}×{known.Height}"
+                : kind;
         }
     }
 
@@ -490,6 +590,16 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         var stillImage = PicturePresentation.IsStillImage(media);
         _mediaUri = stillImage ? media?.MediaUri : null;
         IsStillImage = stillImage;
+
+        // The player reports the opened stream's size; a still image never reaches it, so that side is
+        // filled in by ImageOpened instead. Cleared on a new medium so a stale size cannot linger.
+        _playerVideoSize = stillImage ? null : status.VideoSize;
+        if (stillImage && _imageSourceUri != _mediaUri)
+        {
+            _stillImageSize = null;
+        }
+
+        OnPropertyChanged(nameof(MediaKindText));
 
         // Raised unconditionally, not left to the IsStillImage setter. Casting a second picture keeps
         // that flag true, so the setter short-circuits and the binding would never re-evaluate

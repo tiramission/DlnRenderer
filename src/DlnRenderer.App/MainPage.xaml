@@ -218,6 +218,23 @@
                     VerticalAlignment="Center"
                     Orientation="Horizontal"
                     Spacing="8">
+                    <!--
+                        What is on screen and how big it is. Shown only while a cast is up: on the
+                        standby screen there is nothing to describe, and an empty "视频" label would
+                        read as a claim about a cast that is not happening.
+                    -->
+                    <TextBlock
+                        AutomationProperties.Name="投屏类型与分辨率"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind ViewModel.MediaKindText, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.MediaKindVisibility, Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="·"
+                        Visibility="{x:Bind ViewModel.MediaKindVisibility, Mode=OneWay}" />
                     <FontIcon
                         FontSize="10"
                         Foreground="{x:Bind ViewModel.ServiceDotBrush, Mode=OneWay}"
