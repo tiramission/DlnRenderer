@@ -92,7 +92,7 @@ public class RenderingControlIntegrationTests
 
         await ctx.SoapVolumeAsync(volume: 55);
         await WaitUntil(
-            () => ctx.Session.GetStatus().Volume == 55,
+            () => ctx.Session.CachedStatus.Volume == 55,
             "snapshot volume follows the player");
     }
 

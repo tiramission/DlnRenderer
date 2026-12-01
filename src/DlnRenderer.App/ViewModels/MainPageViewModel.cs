@@ -117,7 +117,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         // included - which is exactly the cadence the progress bar wants.
         session.TransportEventRaised += OnStatusChanged;
 
-        ApplyStatus(session.GetStatus());
+        ApplyStatus(session.CachedStatus);
     }
 
     private void OnStatusChanged(PlaybackStatus status)
@@ -273,7 +273,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     {
         if (_session is { } session)
         {
-            ApplyStatus(session.GetStatus());
+            ApplyStatus(session.CachedStatus);
         }
 
         return Task.CompletedTask;

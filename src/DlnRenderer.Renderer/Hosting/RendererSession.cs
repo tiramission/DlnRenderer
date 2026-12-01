@@ -455,15 +455,19 @@ public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
     /// The last status the session published, without asking the player.
     /// </summary>
     /// <remarks>
-    /// For the UI, which binds at construction time and needs a value before the next player event
-    /// arrives. Asynchronous callers should use <see cref="GetStatusAsync"/>, which re-reads the
-    /// player and filters out events that describe media it no longer serves.
+    /// Named for what it is, because it is not the asynchronous query with the synchronous spelling.
+    /// <see cref="GetStatusAsync"/> re-reads the player and discards reports that describe media it
+    /// no longer serves; this returns what the session last believed, which is what the UI binds to
+    /// before the next player event arrives.
     /// </remarks>
-    public PlaybackStatus GetStatus()
+    public PlaybackStatus CachedStatus
     {
-        lock (_stateGate)
+        get
         {
-            return _status;
+            lock (_stateGate)
+            {
+                return _status;
+            }
         }
     }
 

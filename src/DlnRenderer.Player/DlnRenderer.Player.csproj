@@ -60,4 +60,12 @@
     <Warning Text="libmpv-2.dll is missing from src/DlnRenderer.Player/native/x64. Build succeeds, but playback will fail at runtime. Run scripts/fetch-libmpv.ps1 (add -Download if there is no local Scoop mpv-dev)." />
   </Target>
 
+  <!--
+    The shared publish pipeline is internal: it is a collaborator of the adapters, not part of the
+    player contract. The tests need it to assert the rules that both adapters must obey.
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="DlnRenderer.Player.Tests" />
+  </ItemGroup>
+
 </Project>

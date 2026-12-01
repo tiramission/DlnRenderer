@@ -1,9 +1,7 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DlnRenderer.Core.Interfaces;
 using DlnRenderer.Core.Models;
-using DlnRenderer.Core.State;
 using LibVLCSharp.Shared;
 
 namespace DlnRenderer.Player.Vlc;
@@ -35,9 +33,7 @@ namespace DlnRenderer.Player.Vlc;
 public sealed class VlcPlayer : IMediaPlayer
 {
     private readonly VlcPlayerOptions _options;
-    private readonly PlaybackStateMachine _stateMachine = new();
-    private readonly PositionThrottle _throttle;
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly PlayerStatusPublisher _publisher;
     private readonly object _gate = new();
 
     private LibVLC? _libVlc;
@@ -56,13 +52,13 @@ public sealed class VlcPlayer : IMediaPlayer
     private bool _muted;
 
     private MediaInfo? _media;
-    private PlaybackStatus _lastPublished = PlaybackStatus.Empty;
     private bool _disposed;
 
     public VlcPlayer(VlcPlayerOptions? options = null)
     {
         _options = options ?? new VlcPlayerOptions();
-        _throttle = new PositionThrottle(_options.PositionUpdateInterval);
+        _publisher = new PlayerStatusPublisher(_options.PositionUpdateInterval);
+        _publisher.StatusChanged += (_, status) => StatusChanged?.Invoke(this, status);
 
         try
         {
@@ -146,8 +142,8 @@ public sealed class VlcPlayer : IMediaPlayer
 
         // Announce the load before touching the player, the same way the mpv adapter does: callers
         // waiting on the Transitioning edge must be able to observe it even when the medium loads fast.
-        _stateMachine.TryTransitionTo(PlaybackState.Stopped);
-        _stateMachine.TryTransitionTo(PlaybackState.Transitioning);
+        _publisher.TransitionTo(PlaybackState.Stopped);
+        _publisher.TransitionTo(PlaybackState.Transitioning);
 
         try
         {
@@ -754,22 +750,26 @@ public sealed class VlcPlayer : IMediaPlayer
             return;
         }
 
-        if (urgent)
-        {
-            _throttle.Reset();
-        }
-        else if (!_throttle.ShouldPublish(_clock.Elapsed))
-        {
-            return;
-        }
+        var error = CurrentError;
 
-        VlcTransportSnapshot snapshot;
-        string? error;
+        // Only the mapping from libvlc signals to a domain state is engine-specific; throttling,
+        // de-duplication and the transition rules are shared with the mpv adapter.
+        _publisher.Publish(
+            urgent,
+            force,
+            resolveDesired: ResolveDesiredState,
+            buildStatus: BuildStatus,
+            allowRecovery: error is null,
+            onRejectedTransition: error is null ? message => RaiseLog("debug", message) : null);
+    }
+
+    /// <summary>Maps libvlc's current signals onto the state the machine should be in.</summary>
+    private PlaybackState ResolveDesiredState()
+    {
         bool loadPending;
         bool reachedEnd;
         lock (_gate)
         {
-            error = _error;
             loadPending = _loadPending;
 
             // The end is taken from the event, not the state: libvlc reports Ended for a while, and
@@ -785,41 +785,52 @@ public sealed class VlcPlayer : IMediaPlayer
             ? ReadStateSnapshot(player)
             : new VlcTransportSnapshot(HasError: false, ReachedEnd: false, IsStopped: true,
                 IsOpening: false, IsBuffering: false, IsPaused: false, IsPlaying: false);
-        snapshot = fromState with { ReachedEnd = reachedEnd };
+        var snapshot = fromState with { ReachedEnd = reachedEnd };
 
         // A load in flight is Transitioning regardless of what the stale state reports.
-        var desired = loadPending ? PlaybackState.Transitioning : VlcStateMapper.Map(snapshot);
-
-        if (!_stateMachine.TryTransitionTo(desired)
-            && error is null)
-        {
-            // Recovery, same rule as the mpv adapter: a Stop that landed between a load and its
-            // events leaves the machine idle while the medium really plays. Route through
-            // Transitioning once rather than leaving the renderer claiming Stopped with video up.
-            if (desired is PlaybackState.Buffering or PlaybackState.Playing
-                && _stateMachine.Current == PlaybackState.Stopped)
-            {
-                _stateMachine.TryTransitionTo(PlaybackState.Transitioning);
-                _stateMachine.TryTransitionTo(desired);
-            }
-        }
-
-        var status = BuildStatus();
-
-        lock (_publishGate)
-        {
-            if (!force && status == _lastPublished)
-            {
-                return;
-            }
-
-            _lastPublished = status;
-        }
-
-        StatusChanged?.Invoke(this, status);
+        return loadPending ? PlaybackState.Transitioning : VlcStateMapper.Map(snapshot);
     }
 
-    private readonly object _publishGate = new();
+    /// <summary>
+    /// Raises a line on <see cref="LogMessage"/> as if libvlc had produced it.
+    /// </summary>
+    /// <remarks>
+    /// For this adapter's own diagnostics, so they land in the same stream as the engine's output
+    /// instead of being invisible. The verbosity gate is the same one libvlc lines go through, so a
+    /// debug line stays silent in a normal run.
+    /// </remarks>
+    private void RaiseLog(string level, string message)
+    {
+        var handler = LogMessage;
+        var threshold = level switch
+        {
+            "debug" => 0,
+            "notice" => 1,
+            "warning" => 2,
+            _ => 3,
+        };
+
+        if (handler is null || threshold < _options.LogVerbosity)
+        {
+            return;
+        }
+
+        handler(this, new VlcLogMessage(level, message));
+    }
+
+    /// <summary>The last error, read under the lock that guards it.</summary>
+    private string? CurrentError
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _error;
+            }
+        }
+    }
+
+
 
     private static VlcTransportSnapshot ReadStateSnapshot(MediaPlayer player)
     {
@@ -841,7 +852,7 @@ public sealed class VlcPlayer : IMediaPlayer
             var kind = _hasVideo ? MediaKind.Video : _hasAudio ? MediaKind.Audio : MediaKind.Unknown;
             return new PlaybackStatus
             {
-                State = _stateMachine.Current,
+                State = _publisher.State,
                 Media = _media,
                 MediaKind = kind,
                 Position = TimeSpan.FromSeconds(Math.Max(0, _position)),

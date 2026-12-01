@@ -221,12 +221,12 @@ public class SessionWindowLifecycleTests : IDisposable
         await WaitUntil(() => ctx.Presenter.IsVisible, "visible after play");
 
         // The overlay decision is derived from this same status, so the two cannot disagree.
-        var status = ctx.Session.GetStatus();
+        var status = ctx.Session.CachedStatus;
         Assert.NotEqual(PlaybackState.Stopped, status.State);
         Assert.True(ctx.Presenter.IsVisible);
 
         await ctx.Session.StopAsync(CancellationToken.None);
-        await WaitUntil(() => ctx.Session.GetStatus().State == PlaybackState.Stopped, "stopped snapshot");
+        await WaitUntil(() => ctx.Session.CachedStatus.State == PlaybackState.Stopped, "stopped snapshot");
         await WaitUntil(() => !ctx.Presenter.IsVisible, "hidden after stop");
     }
 
@@ -251,12 +251,12 @@ public class SessionWindowLifecycleTests : IDisposable
         var media = CreateVideo();
         await ctx.Session.LoadAsync(new Uri(media), Didl(media), CancellationToken.None);
         await WaitUntil(
-            () => ctx.Session.GetStatus().State == PlaybackState.Paused,
+            () => ctx.Session.CachedStatus.State == PlaybackState.Paused,
             "media loaded and paused");
 
         await ctx.Session.PlayAsync(CancellationToken.None);
         await WaitUntil(
-            () => ctx.Session.GetStatus().State == PlaybackState.Playing,
+            () => ctx.Session.CachedStatus.State == PlaybackState.Playing,
             "playing");
         await WaitUntil(() => ctx.Presenter.IsVisible, "visible after play");
         Assert.Equal("fullscreen", ctx.Presenter.PresentationState);

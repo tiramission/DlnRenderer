@@ -1,8 +1,6 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DlnRenderer.Core.Interfaces;
 using DlnRenderer.Core.Models;
-using DlnRenderer.Core.State;
 
 namespace DlnRenderer.Player.Mpv;
 
@@ -18,12 +16,9 @@ namespace DlnRenderer.Player.Mpv;
 public sealed class MpvPlayer : IMediaPlayer
 {
     private readonly MpvPlayerOptions _options;
-    private readonly PlaybackStateMachine _stateMachine = new();
-    private readonly PositionThrottle _throttle;
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly PlayerStatusPublisher _publisher;
     private readonly Thread _eventThread;
     private readonly object _gate = new();
-    private readonly object _publishGate = new();
 
     private IntPtr _context;
     private volatile bool _stopping;
@@ -68,12 +63,12 @@ public sealed class MpvPlayer : IMediaPlayer
     private string? _error;
 
     private MediaInfo? _media;
-    private PlaybackStatus _lastPublished = PlaybackStatus.Empty;
 
     public MpvPlayer(MpvPlayerOptions? options = null)
     {
         _options = options ?? new MpvPlayerOptions();
-        _throttle = new PositionThrottle(_options.PositionUpdateInterval);
+        _publisher = new PlayerStatusPublisher(_options.PositionUpdateInterval);
+        _publisher.StatusChanged += (_, status) => StatusChanged?.Invoke(this, status);
 
         try
         {
@@ -182,8 +177,8 @@ public sealed class MpvPlayer : IMediaPlayer
         // thread, and for a replayed medium that can arrive before this method returns; the state
         // machine would then still be in Stopped and reject the resulting transition to Paused,
         // leaving the player stuck reporting Stopped with a file loaded and paused.
-        _stateMachine.TryTransitionTo(PlaybackState.Stopped);
-        _stateMachine.TryTransitionTo(PlaybackState.Transitioning);
+        _publisher.TransitionTo(PlaybackState.Stopped);
+        _publisher.TransitionTo(PlaybackState.Transitioning);
 
         var context = RequireContext();
         try
@@ -800,20 +795,39 @@ public sealed class MpvPlayer : IMediaPlayer
             return;
         }
 
-        if (!urgent)
+        // The engine-specific part is only how mpv's signals become a domain state; throttling,
+        // de-duplication and the transition rules live in the shared publisher.
+        _publisher.Publish(
+            urgent,
+            force,
+            resolveDesired: ResolveDesiredState,
+            buildStatus: BuildStatus,
+            allowRecovery: CurrentError is null,
+            onRejectedTransition: CurrentError is null ? message => Log("debug", message) : null);
+    }
+
+    /// <summary>
+    /// The last error, read under the lock that guards it.
+    /// </summary>
+    /// <remarks>
+    /// The transition gate needs it, and reading the field directly would be an unguarded read of a
+    /// reference the event thread writes.
+    /// </remarks>
+    private string? CurrentError
+    {
+        get
         {
-            if (!_throttle.ShouldPublish(_clock.Elapsed))
+            lock (_gate)
             {
-                return;
+                return _error;
             }
         }
-        else
-        {
-            _throttle.Reset();
-        }
+    }
 
+    /// <summary>Maps mpv's current signals onto the state the machine should be in.</summary>
+    private PlaybackState ResolveDesiredState()
+    {
         MpvTransportSnapshot snapshot;
-        string? error;
         bool loadPending;
         lock (_gate)
         {
@@ -822,48 +836,13 @@ public sealed class MpvPlayer : IMediaPlayer
                 IsPaused: _paused,
                 IsBuffering: _coreIdle,
                 HasError: _error is not null);
-            error = _error;
             loadPending = _loadPending;
         }
 
         // A load in flight is Transitioning regardless of the stale idle flag.
-        var desired = loadPending ? PlaybackState.Transitioning : MpvStateMapper.Map(snapshot);
-
-        // Never bypass the domain transition rules: an impossible jump (e.g. Error -> Playing)
-        // is rejected here and the previous state is kept. The one exception is recovery: if the
-        // player reports real playback while the machine is idle, that is a medium which is playing
-        // and therefore in Transitioning. This happens when a Stop lands between a loadfile and its
-        // events, leaving "idle" recorded for a file that then plays; refusing it would leave the
-        // renderer claiming Stopped with video on screen.
-        if (!_stateMachine.TryTransitionTo(desired))
-        {
-            if (desired is PlaybackState.Buffering or PlaybackState.Playing
-                && _stateMachine.Current == PlaybackState.Stopped
-                && error is null)
-            {
-                _stateMachine.TryTransitionTo(PlaybackState.Transitioning);
-                _stateMachine.TryTransitionTo(desired);
-            }
-            else if (error is null)
-            {
-                Log("debug", $"rejected transport transition to {desired}");
-            }
-        }
-
-        var status = BuildStatus();
-
-        lock (_publishGate)
-        {
-            if (!force && status == _lastPublished)
-            {
-                return;
-            }
-
-            _lastPublished = status;
-        }
-
-        StatusChanged?.Invoke(this, status);
+        return loadPending ? PlaybackState.Transitioning : MpvStateMapper.Map(snapshot);
     }
+
 
     private PlaybackStatus BuildStatus()
     {
@@ -873,7 +852,7 @@ public sealed class MpvPlayer : IMediaPlayer
             var kind = _hasVideo ? MediaKind.Video : _hasAudio ? MediaKind.Audio : MediaKind.Unknown;
             status = new PlaybackStatus
             {
-                State = _stateMachine.Current,
+                State = _publisher.State,
                 Media = _media,
                 MediaKind = kind,
                 Position = TimeSpan.FromSeconds(Math.Max(0, _position)),
