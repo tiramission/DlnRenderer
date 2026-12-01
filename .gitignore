@@ -526,3 +526,15 @@ local.settings.json
 # *.pubxml because web deploy profiles can embed credentials).
 !src/*/Properties/PublishProfiles/*.pubxml
 screenshot.png
+
+# Scratch scripts used while editing. They are one-shot, superseded by the committed
+# result, and add noise to the tree; the edits they made are already in the source.
+.add-*.js
+.fix-*.js
+.splice*.js
+.wire*.js
+.resolve*.js
+.latest.js
+.version.js
+.cast.ps1
+.verify-*.ps1
