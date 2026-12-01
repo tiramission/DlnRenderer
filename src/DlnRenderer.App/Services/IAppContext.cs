@@ -1,4 +1,3 @@
-using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Network;
 using DlnRenderer.Core.Settings;
 using DlnRenderer.Renderer.Hosting;
@@ -52,6 +51,4 @@ public interface IAppContext
     /// <summary>Stops the renderer and exits the application.</summary>
     Task ExitApplicationAsync();
 
-    /// <summary>Points the presenter at a different display target.</summary>
-    void SetVideoTarget(VideoTarget target);
 }

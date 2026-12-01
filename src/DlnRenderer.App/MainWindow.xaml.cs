@@ -126,7 +126,10 @@ public sealed partial class MainWindow : Window
     /// and is answered with the fullscreen overlay, which is not what opening the settings page is.
     /// </remarks>
     private static void SuspendVideoPresentation()
-        => App.Session?.SetVideoTarget(new VideoTarget { Mode = App.Settings.DisplayMode, Enabled = false });
+    {
+        // The picture is a XAML element now, so leaving the page removes it from the visual tree by
+        // itself. Nothing has to be told where it went - there is no window to hide.
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint

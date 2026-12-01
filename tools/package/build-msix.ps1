@@ -3,14 +3,14 @@
   Builds and signs the DlnRenderer MSIX package (stage E, MSIX channel).
 
 .DESCRIPTION
-  MSIX is the only delivery target. It reuses the same App/Service/libmpv publish output that a
+  MSIX is the only delivery target. It reuses the same App publish output that a
   local debug run produces: this script only adds staging, packaging and signing on top.
 
   Steps:
     1. Generates a development certificate whose Publisher matches the manifest (winapp cert
        generate), unless -Cert points at an existing one. A real CA certificate is the
        production path; see docs/packaging.md §5.
-    2. Publishes the Service and the App into one staging folder and copies libmpv and the
+    2. Publishes the App into one staging folder and copies the
        app's loose Assets in, so the package carries both executables.
     3. Packages that folder with winapp package and signs it.
     4. Verifies the result: the package exists, is signed, and the manifest inside is per-user
@@ -65,14 +65,6 @@ foreach ($tool in 'winapp', 'dotnet') {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
         throw "$tool is not on PATH."
     }
-}
-
-$libmpv = Join-Path $repoRoot 'src\DlnRenderer.Player\native\x64\libmpv-2.dll'
-if (-not (Test-Path -LiteralPath $libmpv)) {
-    throw @"
-libmpv-2.dll is missing. It is not vendored (GPL-2.0-or-later, docs/licenses.md).
-Copy a verified build with scripts/fetch-libmpv.ps1 first.
-"@
 }
 
 $manifest = Join-Path $repoRoot 'src\DlnRenderer.App\Package.appxmanifest'
@@ -135,9 +127,6 @@ Write-Step "publishing DlnRenderer.App ($Configuration, win-$Arch)"
     -o $publishDir --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "app publish failed" }
 
-# libmpv is not vendored (GPL-2.0-or-later, docs/licenses.md), so it is copied in by path.
-Copy-Item -LiteralPath $libmpv -Destination (Join-Path $publishDir 'libmpv-2.dll') -Force
-
 # The app's Assets must be loose files as well as PRI resources: the window/title-bar icon is
 # resolved from disk and the tray icon loads it straight out of AppContext.BaseDirectory, so a
 # package without the .ico installs fine and then shows a stock icon.
@@ -160,15 +149,11 @@ Write-Step "staging license and third-party notices"
 # --- 3. Verify the package layout ---------------------------------------------------
 Write-Step "verifying package layout"
 # The publish folder is exactly what ends up in the package, so this is the last cheap place to
-# catch a missing file. libmpv-2.dll is the one that cannot be rebuilt by hand; the assets are
+# catch a missing file. The assets are
 # the ones that fail silently (a packaged app whose install folder lacks the .ico falls back to a
 # stock icon and the tray icon becomes generic).
 $required = @(
     'DlnRenderer.exe',
-    'libmpv-2.dll',
-    'libvlc\win-x64\libvlc.dll',
-    'libvlc\win-x64\libvlccore.dll',
-    'libvlc\win-x64\plugins',
     'resources.pri',
     'Assets\AppIcon.ico',
     'Assets\Square150x150Logo.scale-200.png',
@@ -184,7 +169,7 @@ $missing = $required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $p
 if ($missing) {
     throw "package layout incomplete, missing: $($missing -join ', ')"
 }
-Write-Host "  layout ok: both executables, libmpv, PRI and all tile/window/tray assets are present" -ForegroundColor Green
+Write-Host "  layout ok: executable, PRI and all tile/window/tray assets are present" -ForegroundColor Green
 
 # --- 4. Package and sign ------------------------------------------------------------
 New-Item -ItemType Directory -Force -Path $Output | Out-Null
@@ -236,7 +221,7 @@ if ($signature.Status -ne 'Valid') {
 }
 
 # What the manifest must NOT contain matters as much as what it must: a windows.service
-# extension would register the renderer under the SCM in session 0, where libmpv cannot create a
+# extension would register the renderer under the SCM in session 0, which has no desktop to draw on.
 # swapchain and a cast shows no video. The package is per-user on purpose; the UI starts the
 # service in the user's own session.
 $extracted = Join-Path $repoRoot "artifacts\msix\verify-$Arch"
@@ -309,9 +294,9 @@ if ($makeappx) {
         throw "could not read the packaged manifest to verify the service extension."
     }
 
-    # Files, not just declarations: the app loads the icon and libmpv from its install folder at
+    # Files, not just declarations: the app loads the icon from its install folder at
     # runtime, and a package that silently dropped them would install fine and then misbehave.
-    $inPackage = @('DlnRenderer.exe', 'libmpv-2.dll', 'Assets\AppIcon.ico')
+    $inPackage = @('DlnRenderer.exe', 'Assets\AppIcon.ico')
     $missingInPackage = $inPackage | Where-Object { -not (Test-Path -LiteralPath (Join-Path $extracted $_)) }
     if ($missingInPackage) {
         throw "the package is missing files the app loads at runtime: $($missingInPackage -join ', ')"
@@ -324,7 +309,17 @@ if ($makeappx) {
         throw "the package still contains DlnRenderer.Renderer.exe; the renderer is supposed to be a library inside the app"
     }
 
-    Write-Host "  package contents: single executable, libmpv and app icon all present" -ForegroundColor Green
+    # No native media components. Since 0.6.0 playback is Media Foundation, which ships with
+    # Windows; a libmpv or libvlc tree reappearing here would mean a stale staging folder or a
+    # dependency that came back, and either way the package would be lying about its size and its
+    # licence obligations.
+    foreach ($native in @('libmpv-2.dll', 'libvlc')) {
+        if (Test-Path -LiteralPath (Join-Path $extracted $native)) {
+            throw "the package contains $native; playback is Media Foundation now and no native media component belongs in it"
+        }
+    }
+
+    Write-Host "  package contents: single executable, app icon, no native media components" -ForegroundColor Green
 }
 else {
     # Failing here rather than warning: a package nobody unpacked is a package nobody verified, and

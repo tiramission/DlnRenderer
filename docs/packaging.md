@@ -10,7 +10,7 @@
 
 **MSIX 是唯一的分发形式，服务不由 SCM 托管。** 这是实测后改变的结论，原因见 §2。
 
-- 出包：`tools/package/build-msix.ps1` 发布 App/Service → 复制 libmpv 与 Assets → 暂存法律文件 →
+- 出包：`tools/package/build-msix.ps1` 发布 App → 复制 Assets → 暂存法律文件 →
   `winapp package` + 签名 → **解包回验**。
 - 安装：`winapp cert install`（一次性信任 dev 证书）+ `Add-AppxPackage`（当前用户）。
 - 卸载：系统"设置 → 应用 → 卸载"。
@@ -74,7 +74,7 @@ SCM 托管的服务运行在 **session 0**，那里没有用户桌面，GPU 交�
 
 | 文件 | 作用 |
 | --- | --- |
-| `tools/package/build-msix.ps1` | 发布 Service 再发布 App 到同一暂存目录 → 复制 libmpv 与 Assets → 暂存法律文件 → `winapp package` + 签名 → **解包回验** |
+| `tools/package/build-msix.ps1` | 发布 App 到暂存目录 → 复制 Assets → 暂存法律文件 → `winapp package` + 签名 → **解包回验** |
 | `tools/package/verify-service.ps1` | MSIX 体检：包已装、**无 SCM 服务**、清单含运行时依赖、UI 启动且不崩溃、服务在**用户会话**（非 session 0）、`description.xml` 可达 |
 | `tools/package/firewall-rules.ps1` | UDP 1900（SSDP）+ TCP 18090（描述/SOAP/GENA），限定专用/域网络。**手工兜底**：正常路径是设置页的一键放行，此脚本用于规则被手工删改、或界面读不出策略的机器 |
 | `tools/package/hash-release.ps1` | 为 `.msix`（或任意产物路径）生成/校验 `SHA256SUMS.txt` 与 `release-manifest.json` |
@@ -83,8 +83,8 @@ SCM 托管的服务运行在 **session 0**，那里没有用户桌面，GPU 交�
 
 `build-msix.ps1` 的解包回验会断言：清单**没有** `windows.service` / `packagedServices` /
 `localSystemServices`；**有** `Microsoft.WindowsAppRuntime.2` 依赖、`runFullTrust`、`startupTask`；
-包里有两个 exe、`libmpv-2.dll`、`libvlc\win-x64\`、`AppIcon.ico`。断言前会先剥掉 XML 注释，避免清单里
-解释性文字被误匹配。
+包里只有**一个** exe（渲染器是类库）、`AppIcon.ico`，且**不含**任何 native 媒体组件。
+断言前会先剥掉 XML 注释，避免清单里解释性文字被误匹配。
 
 ## 4. 用户可见行为
 
@@ -113,12 +113,12 @@ SCM 托管的服务运行在 **session 0**，那里没有用户桌面，GPU 交�
 - **依赖的 Windows App Runtime 必须已安装。** 清单声明了对 `Microsoft.WindowsAppRuntime.2 ≥ 2.7.0`
   的框架依赖；缺失时 `Add-AppxPackage` 会失败而不是装完再崩。干净机器上的行为**未验证**。
 - **服务不再开机即起**，只在用户登录后（启用开机启动时）或手动打开 UI 后可用。
-- **设置改动需要重启播放器。** 设备名、播放内核、硬件解码在启动时读取；设置页的
+- **设置改动需要重启播放器。** 设备名、硬件解码在启动时读取；设置页的
   "重启播放器"会就地释放并重建渲染器，窗口与托盘不受影响。
 - **"开机启动"未做重启实测。** `StartupTask` 的 API 路径编译通过，但没有真正注销/重启验证。
 - **正式代码签名。** 当前是**固定在仓库中**的 dev 证书（`tools/package/devcert.*`，
   指纹 `8781E2D1…`，有效期至 2027-10-22）；分发给其他机器仍需 CA 证书。
-- 只测了 x64；没有 ARM64/x86 的 libmpv 构建（见 [licenses.md](licenses.md)）。
+- 只测了 x64；ARM64/x86 未验证。
 
 ## 6. 用户级 MSIX 验证记录（2026-10-22）
 
@@ -186,7 +186,6 @@ workflow 会校验 tag 与仓库一致，任一不符就拒绝发布：
 3. `microsoft/setup-WinAppCli@v0.2`（钉 `v0.7.1`）——官方文档指定的 CI 安装方式，优于自己下载。
 4. 预热打包工具链：`winapp tool -- makeappx /?` 与 `signtool /?`，**按输出横幅判断**而不是退出码
    （`makeappx /?` 即使成功也返回 1）。缺 Build Tools 时 winapp 会自行下载。
-5. `fetch-libmpv.ps1 -Download`（双哈希）与 `choco install 7zip`。
 6. 使用**仓库内固定的** dev 证书 `tools/package/devcert.pfx`：校验它与 `devcert.cer` 指纹一致、且未临近过期，不一致或即将过期直接失败。不会再生成新证书。
 7. `build-msix.ps1 -Cert <本次证书>` → `hash-release.ps1 -Path dist/msix/DlnRenderer-x64.msix`。
 8. 组装资产 + 导出 `.cer` + 写 `SHA256SUMS-assets.txt`。
@@ -217,7 +216,7 @@ workflow 会校验 tag 与仓库一致，任一不符就拒绝发布：
 | `DlnRenderer-<ver>-win-x64.msix` | 用户级 MSIX（唯一安装包） |
 | `DlnRenderer-dev.cer` | **公钥证书**（与仓库中的 `tools/package/devcert.cer` 逐字节相同），用户只需信任一次，后续版本无需重做 |
 | `SHA256SUMS-assets.txt` | 上面每个资产的哈希 |
-| `release-manifest.json` | 版本、commit、libmpv 指纹、包内文件清单 |
+| `release-manifest.json` | 版本、commit、包内文件清单 |
 
 `.pfx`（含私钥）不挂在 Release 上，但**它在公开仓库里**（`tools/package/devcert.pfx`，密码 `password`）。
 这是为了固定签名身份而做的取舍，后果必须说清楚：
@@ -266,7 +265,7 @@ ARM64；CA 签名。发布说明里已如实声明这些未知项。
 
 ### 7.6 可复现构建的范围
 
-`verify-reproducible.ps1` 比对的是**发布产物**（App + Service + libmpv + Assets + 法律文件），
+`verify-reproducible.ps1` 比对的是**发布产物**（App + Assets + 法律文件），
 不是 `.msix` 本身。原因：MSIX 是 zip 容器，会记录每个条目的创建时间，同一份输入两次打包得到
 两个不同的包文件。因此可声明的是"进入包的二进制与数据可复现"，包本身的完整性由另外两道检查覆盖：
 

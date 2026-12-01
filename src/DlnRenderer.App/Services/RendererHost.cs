@@ -2,8 +2,7 @@ using DlnRenderer.Core.Interfaces;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Settings;
 using DlnRenderer.Dlna;
-using DlnRenderer.Player.Mpv;
-using DlnRenderer.Player.Vlc;
+using DlnRenderer.Player;
 using DlnRenderer.Renderer.Hosting;
 
 namespace DlnRenderer.Services;
@@ -33,13 +32,21 @@ public sealed class RendererHost : IAsyncDisposable
 
     private readonly Action<string> _log;
 
-    private VideoPresenter? _presenter;
     private IMediaPlayer? _player;
     private RendererSession? _session;
     private DlnaDeviceHost? _host;
     private bool _disposed;
 
     private RendererHost(Action<string> log) => _log = log;
+
+    /// <summary>
+    /// The Media Foundation player, for the page to bind its MediaPlayerElement to.
+    /// </summary>
+    /// <remarks>
+    /// Presentation is the page's job now: the picture is a XAML element, so the page owns where it
+    /// goes. This is the single surface that leaks out of the engine.
+    /// </remarks>
+    public MediaFoundationPlayer? Player => _player as MediaFoundationPlayer;
 
     /// <summary>The session the UI binds to. Valid only after <see cref="StartAsync"/> succeeded.</summary>
     public RendererSession Session => _session
@@ -85,12 +92,9 @@ public sealed class RendererHost : IAsyncDisposable
         _log($"renderer starting (pid {Environment.ProcessId}, build {build}, udn uuid:{uuid:D})");
         _log($"state directory {RendererPaths.DataDirectory}");
         _log($"settings: device name '{settings.DeviceName}', hwdec={settings.HardwareDecoding}, " +
-             $"display={settings.DisplayMode}, engine={PlaybackEngineInfo.Id(settings.PlaybackEngine)}");
+             $"display={settings.DisplayMode}");
 
-        _presenter = await VideoPresenter.StartAsync().ConfigureAwait(false);
-        _log($"video surface created (hwnd 0x{_presenter.ChildHandle:X})");
-
-        _player = CreatePlayer(settings, _presenter.ChildHandle);
+        _player = CreatePlayer();
 
         var options = new DlnaOptions
         {
@@ -103,13 +107,7 @@ public sealed class RendererHost : IAsyncDisposable
             HttpPort = DefaultHttpPort,
         };
 
-        _session = new RendererSession(
-            _player, PlaybackEngineInfo.Id(settings.PlaybackEngine), _presenter, options, _log);
-
-        // The display mode is known now; the host window and the reserved rectangle are not - those
-        // arrive from the page once it has laid out. Until then the presenter stays fullscreen,
-        // which is also the correct behaviour for a cast that starts before the UI is up.
-        _session.SetVideoTarget(new VideoTarget { Mode = settings.DisplayMode });
+        _session = new RendererSession(_player, options, _log);
 
         _host = new DlnaDeviceHost(options, _session, _log);
         ConnectEventing(_session, _host);
@@ -123,47 +121,20 @@ public sealed class RendererHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// Creates the playback engine selected in the settings, bound to the video surface.
+    /// Creates the playback engine.
     /// </summary>
     /// <remarks>
-    /// A failed engine initialisation fails startup rather than falling back to the other engine: a
-    /// renderer that quietly runs a different kernel than the one the user chose looks like the
-    /// choice was honoured while every symptom points somewhere else.
-    /// <para>
-    /// <c>DLN_MPV_LOGLEVEL</c> exists so a developer can raise mpv's verbosity without rebuilding;
-    /// a rejected file is otherwise only visible as "loading failed".
-    /// </para>
+    /// A failed initialisation fails startup rather than falling back to something else: a renderer
+    /// that quietly runs a different engine than the one it reports looks like the settings were
+    /// honoured while every symptom points somewhere else.
     /// </remarks>
-    private IMediaPlayer CreatePlayer(RendererSettings settings, nint videoWindow)
+    private IMediaPlayer CreatePlayer()
     {
-        if (settings.PlaybackEngine == PlaybackEngine.Vlc)
-        {
-            var vlc = new VlcPlayer(new VlcPlayerOptions
-            {
-                VideoWindowHandle = videoWindow,
-                HardwareDecoding = settings.HardwareDecoding,
-            });
-
-            vlc.LogMessage += (_, message) => _log($"libvlc {message.Level}: {message.Text}");
-            _log("libvlc initialised (engine: vlc)");
-
-            return vlc;
-        }
-
-        var player = new MpvPlayer(new MpvPlayerOptions
-        {
-            VideoWindowHandle = videoWindow,
-            HardwareDecoding = settings.HardwareDecoding,
-            LogLevel = Environment.GetEnvironmentVariable("DLN_MPV_LOGLEVEL") ?? "warn",
-        });
-
-        // A rejected file is only diagnosable through mpv's own log: the player reports "loading
-        // failed" and Windows does not say why.
-        player.LogMessage += (_, message) => _log($"mpv {message.Level}: {message.Text}");
-        _log("libmpv initialised (engine: mpv)");
-
+        var player = new MediaFoundationPlayer();
+        _log("Media Foundation player created");
         return player;
     }
+
 
     /// <summary>Feeds GENA from the session's own state changes.</summary>
     /// <remarks>
@@ -200,7 +171,6 @@ public sealed class RendererHost : IAsyncDisposable
         await DisposeOneAsync(_host).ConfigureAwait(false);
         await DisposeOneAsync(_session).ConfigureAwait(false);
         await DisposeOneAsync(_player).ConfigureAwait(false);
-        await DisposeOneAsync(_presenter).ConfigureAwait(false);
 
         _log("renderer stopped");
     }

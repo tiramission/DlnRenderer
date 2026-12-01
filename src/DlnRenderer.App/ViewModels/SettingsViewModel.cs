@@ -25,7 +25,6 @@ public sealed class SettingsViewModel : ObservableObject
     private bool _closeToTray;
     private bool _hardwareDecoding;
     private DisplayMode _displayMode;
-    private PlaybackEngine _playbackEngine;
     private string _statusText = string.Empty;
     private bool _hasStatus;
     private bool _isError;
@@ -58,7 +57,6 @@ public sealed class SettingsViewModel : ObservableObject
         _closeToTray = settings.CloseToTray;
         _hardwareDecoding = settings.HardwareDecoding;
         _displayMode = settings.DisplayMode;
-        _playbackEngine = settings.PlaybackEngine;
     }
 
     public string DeviceName
@@ -158,55 +156,6 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Which playback engine the service creates on its next start. Both engines feed the same video
-    /// surface and accept the same transport commands, so the choice is about decode quality and
-    /// stream compatibility, not about a different interface.
-    /// </summary>
-    public PlaybackEngine PlaybackEngine
-    {
-        get => _playbackEngine;
-        set
-        {
-            if (_playbackEngine == value)
-            {
-                return;
-            }
-
-            _playbackEngine = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(IsMpvEngine));
-            OnPropertyChanged(nameof(IsVlcEngine));
-            NotifyDirty();
-        }
-    }
-
-    /// <summary>Radio button view: setting false is ignored, the group already unchecked it.</summary>
-    public bool IsMpvEngine
-    {
-        get => _playbackEngine == PlaybackEngine.Mpv;
-        set
-        {
-            if (value)
-            {
-                PlaybackEngine = PlaybackEngine.Mpv;
-            }
-        }
-    }
-
-    /// <summary>Radio button view: setting false is ignored, the group already unchecked it.</summary>
-    public bool IsVlcEngine
-    {
-        get => _playbackEngine == PlaybackEngine.Vlc;
-        set
-        {
-            if (value)
-            {
-                PlaybackEngine = PlaybackEngine.Vlc;
-            }
-        }
-    }
-
-    /// <summary>
     /// True when the page differs from what is on disk. The save button and the footer hint both
     /// read this, so an edit that cannot be saved (validation) never looks applied.
     /// </summary>
@@ -219,8 +168,7 @@ public sealed class SettingsViewModel : ObservableObject
                 || StartWithWindows != saved.StartWithWindows
                 || CloseToTray != saved.CloseToTray
                 || HardwareDecoding != saved.HardwareDecoding
-                || DisplayMode != saved.DisplayMode
-                || PlaybackEngine != saved.PlaybackEngine;
+                || DisplayMode != saved.DisplayMode;
         }
     }
 
@@ -385,7 +333,7 @@ public sealed class SettingsViewModel : ObservableObject
                 CloseToTray = CloseToTray,
                 HardwareDecoding = HardwareDecoding,
                 DisplayMode = DisplayMode,
-                PlaybackEngine = PlaybackEngine,
+
             }.Normalize();
 
             if (!RendererSettings.TryValidate(settings, out var validationError))
@@ -517,7 +465,8 @@ public sealed class SettingsViewModel : ObservableObject
     /// </remarks>
     private Task ApplyDisplayModeAsync(DisplayMode mode)
     {
-        _app.SetVideoTarget(new VideoTarget { Mode = mode });
+        // The mode is already persisted by the caller; the page reads it on its next layout.
+        _ = mode;
         return Task.CompletedTask;
     }
 

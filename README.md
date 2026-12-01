@@ -23,15 +23,15 @@
 - 设置页：设备名、开机启动、关闭窗口行为、硬件解码；保存到 `%LOCALAPPDATA%\DlnRenderer\settings.json`，服务启动时读取（命令行参数优先）
 - 「网络与发现」：读取本机防火墙策略判断 UDP 1900 / TCP 18090 是否被当前网络放行，缺失时一次 UAC 授权即可补齐；服务已连接但未放行时主页显示警告并可跳转
 - 主页 / 设置导航（`NavigationView`），控件带无障碍名称
-- 播放内核可选 **mpv（libmpv，默认）** 或 **VLC（libvlc）**，切换需重启播放器；当前内核显示在控制坞上
+- 播放内核为 Windows 自带的 **Media Foundation**，无需额外安装解码器包（部分格式需 Store 扩展，见「已知限制」）
 
 ### 渲染器（`DlnRenderer.Renderer` 类库）
 
 渲染器是同一个进程里的类库，不是独立服务：SSDP 发现、HTTP/SOAP 控制、GENA 事件与播放都在
 界面进程内完成。
 
-- 两个播放内核（`MpvPlayer` / `VlcPlayer`）实现同一个 `IMediaPlayer`，画进同一个视频窗口
-- 视频窗口是独立的原生 HWND，支持多显示器与 DPI 感知；显示方式决定它嵌进舞台还是覆盖一块屏幕
+- 播放由 `MediaFoundationPlayer` 实现 `IMediaPlayer`，画面是 XAML 里的 `MediaPlayerElement`
+- 显示方式决定窗口形态：嵌入模式画面在舞台内，全屏模式窗口全屏、画面铺满
 
 ### 协议覆盖
 
@@ -40,7 +40,7 @@
 | SSDP | M-SEARCH 应答（6 个目标全应答）、`ssdp:alive` / `ssdp:byebye` 公告 |
 | 设备描述 / SCPD | 默认命名空间、相对服务 URL、`dlna:X_DLNADOC` |
 | AVTransport | `SetAVTransportURI`、`Play`、`Pause`、`Stop`、`Seek`、`GetTransportInfo`、`GetPositionInfo`、`GetMediaInfo`、`GetDeviceCapabilities`、`GetTransportSettings`、`GetCurrentTransportActions` |
-| ConnectionManager | `GetProtocolInfo`（277 条格式声明，按 libmpv 实测收紧，见 [docs/media-matrix.md](docs/media-matrix.md)）、`GetCurrentConnectionIDs`、`GetCurrentConnectionInfo` |
+| ConnectionManager | `GetProtocolInfo`（32 条格式声明，按 Media Foundation 实测收紧，见 [docs/media-matrix.md](docs/media-matrix.md)）、`GetCurrentConnectionIDs`、`GetCurrentConnectionInfo` |
 | RenderingControl | `GetVolume`、`SetVolume`、`GetMute`、`SetMute`、`ListPresets`、`SelectPreset` |
 | GENA | `SUBSCRIBE` / 续订 / `UNSUBSCRIBE`，`LastChange` 事件（AVTransport 与 RenderingControl） |
 
@@ -50,13 +50,12 @@
 
 ```text
 dotnet test DlnRenderer.sln -c Debug
-# 457 通过 / 0 失败 / 0 跳过
-# Core 67、Player 34、Dlna 230、Service 126
+# 360 通过 / 0 失败 / 0 跳过
+# Core 84、Player 17、Dlna 228、Renderer 31
 ```
 
 CI（GitHub Actions，push/PR 触发，见 [.github/workflows/ci.yml](.github/workflows/ci.yml)）在干净
-runner 上拉取评审过的 libmpv（双哈希校验）、安装 ffmpeg 后跑同一套：402 通过 / 0 失败 /
-0 跳过（另 1 个硬解测试因 runner 无 GPU 按名排除）。环境事实与迭代记录见
+runner 上安装 ffmpeg 后跑同一套，没有按名排除的测试。环境事实与迭代记录见
 [`docs/testing.md`](docs/testing.md) §12。
 
 协议层另有真实服务端到端脚本，见 `tools/control-point/`；
@@ -106,11 +105,14 @@ pwsh tools/package/build-msix.ps1   # → dist/msix/DlnRenderer-x64.msix
 | **播放队列** | 单媒体模型，`NextURI` 恒为空 |
 | **网络接口变化的真实拔插验证** | 已监听 `NetworkAddressChanged` 并增量增删组播成员（单元测试覆盖），但没有真实拔插网线/切换 Wi-Fi 的验证记录 |
 | **防火墙放行** | 清单能力**不保证**创建入站规则，用户级安装也没有安装期提权钩子。设置页「网络与发现」会检查 UDP 1900 / TCP 18090 是否被当前网络放行，并提供一次 UAC 授权的一键添加（与 `tools/package/firewall-rules.ps1` 同名、同样只对专用/域网络开放的规则）；检测与脚本生成有单元测试覆盖，**真实 UAC 添加未在本机验证** |
-| **设置改了没生效** | 设备名、播放内核、硬件解码在启动时读取，改完要在设置页点"重启播放器" |
+| **设置改了没生效** | 设备名、硬件解码在启动时读取，改完要在设置页点"重启播放器" |
 
 ## 已知限制
 
-- **只支持 x64**：libmpv 二进制仅提供 x64，ARM64 未验证。
+- **只支持 x64**：只发布 x64，ARM64 未验证。
+- **格式覆盖依赖系统解码器**：HEVC、AV1、MPEG-2、VP9、Vorbis 需要从 Microsoft Store 安装
+  对应的解码器扩展（HEVC 与 MPEG-2 付费）。FLV 与 SWF 完全无法播放。
+  逐条实测见 [docs/media-matrix.md](docs/media-matrix.md)。
 - **只在 Windows 11 build 26300 实测**：`TargetPlatformMinVersion` 声明为 17763（Windows 10 1809），
   但 Windows 10 未实测。
 - **真实控制端的事件订阅仍未通过**：真实客户端能发现、取描述/SCPD、投送、暂停、Seek、停止
@@ -130,13 +132,7 @@ pwsh tools/package/build-msix.ps1   # → dist/msix/DlnRenderer-x64.msix
 
 ## 首次准备
 
-```powershell
-pwsh scripts/fetch-libmpv.ps1            # 已有 Scoop mpv-dev 时直接复制
-pwsh scripts/fetch-libmpv.ps1 -Download  # 没有本地副本时拉取锁定的上游归档
-```
-
-`libmpv-2.dll` 不入库（GPL-2.0-or-later 二进制），但**随分发包提供**。脚本校验两层 SHA-256
-（归档与 DLL）并写出 `libmpv.provenance.json` 记录来源。
+不需要额外准备。播放引擎是 Windows 自带的 Media Foundation，仓库与分发包都不含 native 媒体组件。
 
 ## 构建与测试
 
@@ -181,11 +177,12 @@ winapp unregister --manifest src/DlnRenderer.App/Package.appxmanifest
 ## 目录结构
 
 ```text
-src/DlnRenderer.App/        WinUI 3 UI（只做状态展示与 IPC 控制）
-src/DlnRenderer.Core/       领域模型、播放状态机、IPC 契约
+src/DlnRenderer.App/        WinUI 3 UI + 渲染器宿主 + MediaPlayerElement
+src/DlnRenderer.Core/       领域模型、播放状态机、IMediaPlayer、设置
 src/DlnRenderer.Dlna/       SSDP、HTTP、SOAP、AVTransport、ConnectionManager、
                             RenderingControl、GENA、DIDL 解析
-src/DlnRenderer.Player/     libmpv 互操作、libVLC 适配器、状态映射
+src/DlnRenderer.Player/     Media Foundation 适配、状态发布与进度节流
+src/DlnRenderer.Renderer/   播放会话与 DLNA 宿主（类库）
 tools/package/              MSIX 打包与签名、哈希清单、体检与维护脚本
 docs/                       架构、开发、测试、分发与许可证文档
 ```
@@ -204,12 +201,9 @@ docs/                       架构、开发、测试、分发与许可证文档
 
 ## 许可证
 
-本项目采用 **GPL-2.0-or-later**，全文见 [`LICENSE`](LICENSE)。选择与 libmpv 的许可证一致，
-理由见 [docs/architecture.md](docs/architecture.md) §11。
+本项目采用 **GPL-2.0-or-later**，全文见 [`LICENSE`](LICENSE)。这个选择最初是因为随包分发的
+libmpv 是 GPL 构建；0.6.0 起包内已无 native 组件，但许可证**未改动**——是否变更由项目所有者
+决定，理由见 [docs/architecture.md](docs/architecture.md) §11。
 
-分发包内含 `LICENSE`、`LICENSES/`（第三方许可证全文）与 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)，
-由 `tools/package/stage-legal-files.ps1` 在打包时写入。核对 libmpv 的实际构建与哈希：
-
-```powershell
-pwsh tools/verify-libmpv.ps1   # 打印版本、构建配置、许可证判定与 SHA-256
-```
+分发包内含 `LICENSE`、`LICENSES/`（许可证全文）与 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)，
+由 `tools/package/stage-legal-files.ps1` 在打包时写入。

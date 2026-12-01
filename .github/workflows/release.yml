@@ -10,8 +10,8 @@ name: Release
 # To cut a release: bump <Version> in Directory.Build.props, bump the MSIX identity, add the
 # CHANGELOG entry, commit, then `git tag -a v<version> && git push origin v<version>`.
 #
-# dist/ is gitignored because it carries libmpv, so nothing built here can be committed: the
-# release assets ARE the artifact. docs/packaging.md explains what each one is for.
+# dist/ is gitignored, so nothing built here can be committed: the release assets ARE the
+# artifact. docs/packaging.md explains what each one is for.
 on:
   push:
     tags:
@@ -138,19 +138,6 @@ jobs:
           [IO.File]::WriteAllText("$PWD\changelog-entry.md", $body + "`n", (New-Object System.Text.UTF8Encoding($false)))
           Write-Host "CHANGELOG entry: $($body -split "`n").Count lines"
 
-      # Two native inputs, both provisioned rather than assumed. fetch-libmpv.ps1 verifies the
-      # release archive and then the DLL by hash; 7z is what extracts it.
-      - name: Install 7z
-        shell: pwsh
-        run: |
-          choco install 7zip -y --no-progress
-          if (-not (Get-Command 7z -ErrorAction SilentlyContinue)) { throw '7z not found after choco install' }
-          (Get-Command 7z).Source
-
-      - name: Fetch libmpv (pinned, hash-verified)
-        shell: pwsh
-        run: ./scripts/fetch-libmpv.ps1 -Download
-
       # winapp packages and signs the MSIX and is not on the runner image. Microsoft ships a
       # setup action for exactly this case ("For CI/CD pipelines, use the setup-WinAppCli action",
       # learn.microsoft.com/windows/apps/dev-tools/winapp-cli), so use it rather than a hand-rolled
@@ -233,14 +220,14 @@ jobs:
         shell: pwsh
         run: ./tools/package/build-msix.ps1 -Cert $env:PFX
 
-      # A hash for the package, plus a manifest naming the commit and the libmpv fingerprint: a
-      # release nobody can check is a release nobody should install.
+      # A hash for the package, plus a manifest naming the commit it came from: a release nobody
+      # can check is a release nobody should install.
       - name: Write hashes and the release manifest
         shell: pwsh
         run: ./tools/package/hash-release.ps1 -Path dist/msix/DlnRenderer-x64.msix
 
-      # Assemble the assets: the package plus the manifest that names the commit and the libmpv
-      # fingerprint. The certificate is added by the next step, which also proves it is the one
+      # Assemble the assets: the package plus the manifest that names the commit. The certificate
+      # is added by the next step, which also proves it is the one
       # that actually signed this package.
       - name: Assemble the release assets
         shell: pwsh

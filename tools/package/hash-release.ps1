@@ -5,12 +5,12 @@
 .DESCRIPTION
   A release nobody can check is a release nobody should install. This script records every file
   in a built distribution with its hash, plus the facts that make the build identifiable: product
-  version, libmpv fingerprint, and the git commit it came from.
+  version and the git commit it came from.
 
   Two files are written next to the artifacts:
     SHA256SUMS.txt         "<hash>  <relative path>" for every file, sorted, LF endings, so
                            sha256sum -c and Get-FileHash loops can both consume it.
-    release-manifest.json  the same data plus metadata (version, commit, libmpv sha256).
+    release-manifest.json  the same data plus metadata (version, commit).
 
   -Verify recomputes everything and exits 1 on any mismatch, missing or unexpected file, so it can
   be used in CI after a download.
@@ -110,34 +110,3 @@ if (Test-Path -LiteralPath $propsPath) {
 $commit = ''
 try { $commit = (& git -C $repoRoot rev-parse --short HEAD 2>$null) } catch { $commit = '' }
 
-$libmpv = $entries | Where-Object RelativePath -eq 'libmpv-2.dll' | Select-Object -First 1
-
-# A single-file target (the .msix) has no libmpv entry of its own, so the fingerprint is read from
-# the reviewed build in the repository. Without it the manifest for a package release would say
-# nothing about which libmpv went into it, which is the one native dependency a user may want to
-# trace back to a source build (GPL, docs/licenses.md).
-if (-not $libmpv) {
-    $vendored = Join-Path $repoRoot 'src\DlnRenderer.Player\native\x64\libmpv-2.dll'
-    if (Test-Path -LiteralPath $vendored) {
-        $libmpv = [pscustomobject]@{ RelativePath = 'libmpv-2.dll'; Sha256 = (Get-Sha256 $vendored) }
-    }
-}
-
-$manifest = [ordered]@{
-    product        = 'DlnRenderer'
-    version        = $version
-    commit         = "$commit".Trim()
-    generatedAtUtc = (Get-Date).ToUniversalTime().ToString('o')
-    sourcePath     = $target
-    fileCount      = $entries.Count
-    totalBytes     = ($entries | Measure-Object SizeBytes -Sum).Sum
-    license        = 'GPL-2.0-or-later'
-    libmpvSha256   = if ($libmpv) { $libmpv.Sha256 } else { $null }
-    files          = $entries
-}
-$manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
-
-$sizeMb = [math]::Round($manifest.totalBytes / 1MB, 1)
-Write-Host "wrote SHA256SUMS.txt and release-manifest.json for $($entries.Count) files ($sizeMb MB)" -ForegroundColor Green
-Write-Host "  version $version$(if ($commit) { " @ $commit" })"
-if ($libmpv) { Write-Host "  libmpv sha256 $($libmpv.Sha256)" }

@@ -1,4 +1,3 @@
-using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Network;
 using DlnRenderer.Core.Settings;
 using DlnRenderer.Renderer.Hosting;
@@ -37,5 +36,4 @@ internal sealed class AppServices : IAppContext
 
     public Task ExitApplicationAsync() => App.ExitApplicationAsync();
 
-    public void SetVideoTarget(VideoTarget target) => App.Session?.SetVideoTarget(target);
 }

@@ -1,4 +1,4 @@
-using DlnRenderer.Player.Mpv;
+using DlnRenderer.Player;
 
 namespace DlnRenderer.Player.Tests;
 

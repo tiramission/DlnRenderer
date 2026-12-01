@@ -14,28 +14,17 @@
 
 不需要安装 Visual Studio 或 VS Build Tools。
 
-## 2. 首次准备：获取 libmpv
+## 2. 首次准备
 
-`libmpv-2.dll` 是原生依赖，**不在仓库中**（GPL-2.0-or-later 二进制，二进制不入库，但**随分发包提供**；
-义务与决策见 [`architecture.md`](architecture.md) §11）。
+**不需要准备任何 native 依赖。** 播放引擎是 Windows 自带的 Media Foundation，仓库与分发包
+都不含解码器二进制。
 
-```powershell
-pwsh scripts/fetch-libmpv.ps1            # 本机已有 Scoop mpv-dev 时：直接复制
-pwsh scripts/fetch-libmpv.ps1 -Download  # 干净机器/CI：拉取锁定的上游归档并解出 DLL
-```
+0.6.0 之前这里有一节说明如何获取 `libmpv-2.dll`（`scripts/fetch-libmpv.ps1`、两层哈希校验、
+`libmpv.provenance.json`）。这些脚本随引擎一起删除了。
 
-脚本会：
-
-1. 从本机 Scoop 的 `mpv-dev` 包复制 `libmpv-2.dll`（或 `-Download` 时从上游 release 归档解出）
-   到 `src/DlnRenderer.Player/native/x64/`。
-2. 校验 SHA-256（默认 `e5812fba...`，可用 `-ExpectedSha256` 指定其他构建）。`-Download` 还会
-   先校验 7z 归档本身的哈希，两个哈希都对才落盘。
-3. 写出 `libmpv.provenance.json`（来源、哈希、时间）。
-
-其他来源的构建需先用 `-SkipHashCheck` 复制，并**自行确认许可证**：只有 `mpv-configuration`
-包含 `-Dgpl=false` 的构建才是 LGPL。
-
-缺少 DLL 时构建仍会成功，但会出现一条警告，运行时会明确报“找不到 libmpv-2.dll”。
+如果你的机器上缺少某些格式的解码器，那是 Windows 层面的问题，不是构建问题：见
+[`media-matrix.md`](media-matrix.md) 里"干净 Windows"一列，以及
+[`architecture.md`](architecture.md) §9。
 
 ## 3. 构建与测试
 
@@ -50,17 +39,14 @@ dotnet test DlnRenderer.sln -c Debug
 
 测试分两类：
 
-- **纯单元测试**：状态机、状态映射、进度节流、SSDP/SOAP/DIDL 解析 —— 不需要 native DLL。
-- **原生/集成测试**：真实启动 libmpv（`ao=null` / `vo=null`）、真实 Named Pipe、回环 HTTP。
-  DLL 缺失时播放器用例会以明确的 `Skip` 信息跳过，而不是静默通过。窗口生命周期测试还会
-  用 `ffmpeg` 现生成素材，缺 ffmpeg 时同样跳过并说明原因。
+- **纯单元测试**：状态机、状态映射、进度节流、SSDP/SOAP/DIDL 解析 —— 无外部依赖。
+- **集成测试**：真实启动 Media Foundation 播放、回环 HTTP。会话状态测试用 `ffmpeg` 现生成
+  素材，缺 ffmpeg 时跳过并说明原因。
 
 ### 3.1 CI 上的同一套测试
 
-`.github/workflows/ci.yml` 在 `windows-latest` 上跑与上面完全相同的命令，但它**自己供应**两个原生
-依赖，所以播放器相关用例是真实执行而不是跳过：`fetch-libmpv.ps1 -Download`（双哈希校验）、
-`choco install ffmpeg`。CI 上一次完整运行是 402 通过 / 0 失败 / 0 跳过（另 1 个 GPU 硬解测试
-因 runner 无显卡按全名排除），那之后用例数已增加到 457，CI 尚未重跑。细节见
+`.github/workflows/ci.yml` 在 `windows-latest` 上跑与上面完全相同的命令，只需额外
+`choco install ffmpeg` 供应测试素材。CI 里没有按测试名排除的过滤条件。细节见
 [`testing.md`](testing.md) §12。
 
 ## 4. 运行
@@ -133,12 +119,11 @@ winapp unregister --manifest src/DlnRenderer.App/Package.appxmanifest
 | 现象 | 原因 / 处理 |
 | --- | --- |
 | `Output directory ... is not empty`（退出码 2） | `winapp new --output .` 要求空目录；错误只写 stderr。用 `--force` 或指定子目录 |
-| `MpvInitializationException: Could not load libmpv-2.dll` | 未运行 `scripts/fetch-libmpv.ps1`，或输出目录缺少 DLL |
-| `BadImageFormatException` | DLL 架构与进程不符（当前仅支持 x64） |
+| 某些格式提示无法播放 | 本机缺少对应解码器扩展；见 [`media-matrix.md`](media-matrix.md) |
+| 投屏有声音但界面停在待机页 | 状态事件没有回到 UI 线程；检查 `MainPageViewModel` 的 dispatch 是否在构造时捕获队列 |
 | `NU1004` 锁文件与项目不一致 | 依赖或 RID 变更后未更新锁文件；按上节流程重新生成并审查 |
-| 视频区域黑屏/被遮住 | 原生子窗口被 WinUI 内容桥接窗口覆盖；检查 `MpvVideoSurface` 的置顶调用 |
-| 播放时没有声音 | 确认系统输出设备；`wasapi` 会话存在但无声属环境问题，不是播放器错误 |
-| 画面位置不对 / 没画面 | 先看渲染器日志里的 `video target:` 行，判断是页面算错了还是 `VideoPresenter` 没执行 |
+| 播放时没有声音 | 确认系统输出设备；这是环境问题，不是播放器错误 |
+| 画面没有出现 | 确认 `PlayerElement.SetMediaPlayer` 已绑定到播放器实例（`AttachPlayer`），且 `ShowsVideo` 为真 |
 
 ## 7. 版本控制
 
@@ -148,8 +133,6 @@ winapp unregister --manifest src/DlnRenderer.App/Package.appxmanifest
 被忽略、**不入库**的内容：
 
 - 所有 `bin/`、`obj/`、`.vs/`、测试结果与日志/转储。
-- `src/DlnRenderer.Player/native/`：包含 `libmpv-2.dll`（GPL 构建）与 provenance 文件。
-  需用 `scripts/fetch-libmpv.ps1` 在本地获取。
 - 本地媒体文件（mp4/mkv/webm/mp3/flac/wav 等），用于手工播放验证。
 - 机器特定的本地配置（`*.local.json`、`*.secrets.json`、`.env`）。
 
@@ -165,10 +148,10 @@ winapp unregister --manifest src/DlnRenderer.App/Package.appxmanifest
 
 ```text
 src/DlnRenderer.App/         WinUI 3 UI + 渲染器宿主（RendererHost）+ 诊断日志
-src/DlnRenderer.Core/        领域模型、播放状态机、IMediaPlayer、VideoTarget
+src/DlnRenderer.Core/        领域模型、播放状态机、IMediaPlayer、设置
 src/DlnRenderer.Dlna/        SSDP、HTTP、SOAP、AVTransport、ConnectionManager、DIDL、UpnpTime
-src/DlnRenderer.Player/      libmpv 互操作、状态映射、Win32 视频子窗口
-src/DlnRenderer.Renderer/     渲染器类库：RendererSession、VideoPresenter、DLNA 宿主（不是可执行文件）
+src/DlnRenderer.Player/      Media Foundation 适配、状态发布、进度节流
+src/DlnRenderer.Renderer/    渲染器类库：RendererSession、DLNA 宿主（不是可执行文件）
 tests/DlnRenderer.Core.Tests/
 tests/DlnRenderer.Player.Tests/    含 13 KB 视频夹具 Media/sample-video.mp4
 tests/DlnRenderer.Dlna.Tests/
@@ -177,7 +160,6 @@ tools/control-point/         ssdp-discover / renderer-check / media-server / cap
 tools/package/               build-dist / install / uninstall / firewall-rules / build-msix / verify-service
 tools/assets/                make-icons（生成应用图标与 MSIX 瓦片/启动图）
 src/DlnRenderer.App/Assets/  AppIcon.ico、瓦片与启动图（均由 make-icons 生成）
-scripts/fetch-libmpv.ps1
 docs/                        architecture（决策） / testing（验证记录） / development（本文件）
                              packaging（分发与发布） / protocol（DLNA/UPnP 侧）
                              media-matrix / licenses

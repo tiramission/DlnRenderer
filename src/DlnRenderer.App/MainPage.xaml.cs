@@ -44,9 +44,6 @@ public sealed partial class MainPage : Page
     private bool _volumeDragging;
     private bool _initialized;
 
-    /// <summary>Last geometry sent, so a burst of layout passes costs one message.</summary>
-    private VideoTarget? _reportedTarget;
-
     public MainPageViewModel ViewModel { get; }
 
     public MainPage()
@@ -59,7 +56,6 @@ public sealed partial class MainPage : Page
         InitializeComponent();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
-        SizeChanged += OnPageSizeChanged;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
 
         // A Slider marks its own pointer events as handled while dragging, so the XAML attributes
@@ -87,14 +83,6 @@ public sealed partial class MainPage : Page
 
         _initialized = true;
 
-        if (XamlRoot is { } root)
-        {
-            // A DPI change (dragging the window to another monitor) moves the rectangle in physical
-            // pixels without changing any layout size, so no SizeChanged would fire.
-            root.Changed += OnXamlRootChanged;
-        }
-
-        ReportVideoTarget(force: true);
 
         try
         {
@@ -106,6 +94,8 @@ public sealed partial class MainPage : Page
             DiagnosticsLog.Write($"service connect failed: {ex}");
         }
 
+        AttachPlayer();
+
         // The sliders are not bound: their values are pushed in code so a user drag and a snapshot
         // update cannot feed each other. The first snapshot may carry the values the view model
         // already had (100% volume), which raises no property change, so sync once explicitly.
@@ -113,7 +103,6 @@ public sealed partial class MainPage : Page
 
         // The service may still be starting when the first report was sent; repeat once the
         // connection is up so a cast that starts immediately still lands in the window.
-        ReportVideoTarget(force: true);
 
         // The title bar's height is what the picture must leave free, and it is only known after the
         // first layout pass. One extra report once that pass has happened keeps the first cast of a
@@ -124,7 +113,6 @@ public sealed partial class MainPage : Page
     private void OnFirstLayoutUpdated(object? sender, object e)
     {
         LayoutUpdated -= OnFirstLayoutUpdated;
-        ReportVideoTarget(force: true);
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -133,22 +121,9 @@ public sealed partial class MainPage : Page
         // visit and keep updating a view nobody can see.
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
 
-        if (XamlRoot is { } root)
-        {
-            root.Changed -= OnXamlRootChanged;
-        }
-
-        // The rectangle this page reserved is gone. Suspending rather than removing the target keeps
-        // the cast where it is: the audio must not stop because the user opened the settings page.
-        //
-        // The authoritative suspend is sent from MainWindow's navigation handler, before the new page
-        // appears. This one only has to agree with it - sending it twice is harmless, relying on the
-        // framework's unload/load ordering was not.
-        SendVideoTarget(new VideoTarget
-        {
-            Mode = App.Settings.DisplayMode,
-            Enabled = false,
-        });
+        // Detach without disposing: the player keeps playing, and leaving it attached would leave
+        // this element referencing a player that the next page is about to attach to as well.
+        PlayerElement.SetMediaPlayer(null);
 
         ViewModel.Dispose();
     }
@@ -163,97 +138,26 @@ public sealed partial class MainPage : Page
     public void RebindToRenderer()
     {
         ViewModel.Attach(App.Session);
+        AttachPlayer();
+    }
 
-        // The new presenter has no target yet; send the current geometry so the picture lands in the
-        // stage rather than waiting for the next layout pass.
-        ReportVideoTarget(force: true);
+    /// <summary>
+    /// Hands the renderer's MediaPlayer to the element that shows it.
+    /// </summary>
+    /// <remarks>
+    /// The two are separate objects on purpose: the player outlives the page (closing the window
+    /// must not stop playback), while the element lives in this page's visual tree and is replaced
+    /// every time the user navigates back. MediaPlayerElement does not take ownership, so detaching
+    /// on unload is what keeps the player playing when the page goes away.
+    /// </remarks>
+    private void AttachPlayer()
+    {
+        PlayerElement.SetMediaPlayer(App.Renderer?.Player?.MediaPlayer);
     }
 
     /// <summary>Shows why the renderer could not start, instead of a page that looks merely idle.</summary>
     public void ReportStartupFailure(string message)
         => ViewModel.ReportStartupFailure(message);
-
-    private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        // A window resize moves and reshapes the stage, which the picture follows.
-        ReportVideoTarget();
-    }
-
-    private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => ReportVideoTarget(force: true);
-
-    /// <summary>Reports the current reserved rectangle to the service, if it changed.</summary>
-    private void ReportVideoTarget(bool force = false)
-    {
-        if (!_initialized)
-        {
-            return;
-        }
-
-        var target = BuildVideoTarget();
-        if (!force && target == _reportedTarget)
-        {
-            return;
-        }
-
-        _reportedTarget = target;
-
-        SendVideoTarget(target);
-    }
-
-    private void SendVideoTarget(VideoTarget target)
-    {
-        // Straight to the session: the presenter and this page are in the same process, so the
-        // rectangle is handed over rather than negotiated.
-        App.Session?.SetVideoTarget(target);
-    }
-
-    /// <summary>
-    /// The rectangle an embedded cast may cover: the stage border inside the page.
-    /// </summary>
-    /// <remarks>
-    /// The stage is what the video is allowed to fill - the area between the service status bars and
-    /// the dock, inside the navigation view - so the title bar, the navigation pane and the dock stay
-    /// usable while a cast is on screen.
-    /// </remarks>
-    private VideoTarget BuildVideoTarget()
-    {
-        var mode = App.Settings.DisplayMode;
-
-        if (mode != DisplayMode.Embedded)
-        {
-            return new VideoTarget { Mode = mode };
-        }
-
-        var root = XamlRoot;
-        if (root is null)
-        {
-            return new VideoTarget { Mode = mode, HostWindow = (long)App.WindowHandle };
-        }
-
-        var scale = root.RasterizationScale;
-
-        // The stage's bounds already exclude the title bar, the navigation pane, the status bars
-        // and the dock, and they follow any layout change without the page having to know the
-        // window's structure.
-        var bounds = StageHost.TransformToVisual(null).TransformBounds(
-            new Rect(0, 0, StageHost.ActualWidth, StageHost.ActualHeight));
-
-        if (bounds.Width < 2 || bounds.Height < 2)
-        {
-            return new VideoTarget { Mode = mode, HostWindow = (long)App.WindowHandle };
-        }
-
-        return new VideoTarget
-        {
-            Mode = mode,
-            HostWindow = (long)App.WindowHandle,
-            X = (int)Math.Round(bounds.X * scale),
-            Y = (int)Math.Round(bounds.Y * scale),
-            Width = (int)Math.Round(bounds.Width * scale),
-            Height = (int)Math.Round(bounds.Height * scale),
-            CornerRadius = (int)Math.Round(PictureCornerRadius * scale),
-        };
-    }
 
     /// <summary>
     /// The firewall warning cannot be fixed from here, and the fix needs a UAC prompt that belongs on

@@ -13,8 +13,6 @@ namespace DlnRenderer.Renderer.Hosting;
 public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
 {
     private readonly IMediaPlayer _player;
-    private readonly string _engineId;
-    private readonly VideoPresenter? _presenter;
     private readonly DlnaOptions _options;
     private readonly Action<string> _log;
     private readonly SemaphoreSlim _commandGate = new(1, 1);
@@ -47,13 +45,9 @@ public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
     private int _backgroundSeekRunning;
 
     /// <summary>Where video may be presented; replaced by the UI over IPC.</summary>
-    private VideoTarget _videoTarget = VideoTarget.Default;
-
-    public RendererSession(IMediaPlayer player, string engineId, VideoPresenter? presenter, DlnaOptions options, Action<string> log)
+    public RendererSession(IMediaPlayer player, DlnaOptions options, Action<string> log)
     {
         _player = player;
-        _engineId = engineId;
-        _presenter = presenter;
         _options = options;
         _log = log;
         _player.StatusChanged += OnPlayerStatusChanged;
@@ -102,58 +96,6 @@ public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
 
     public string? ControlUrl { get; set; }
 
-    /// <summary>
-    /// Where video may be shown, as last reported by the UI. Also drives the presentation the next
-    /// time a status change asks for the picture to come up.
-    /// </summary>
-    public VideoTarget VideoTarget
-    {
-        get
-        {
-            lock (_stateGate)
-            {
-                return _videoTarget;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Applies a new presentation target and re-evaluates visibility immediately.
-    /// </summary>
-    /// <remarks>
-    /// Re-evaluating matters in both directions: switching to embedded while a video is playing must
-    /// move the picture into the window at once, and switching back to fullscreen must not wait for
-    /// the next player event.
-    /// </remarks>
-    public void SetVideoTarget(VideoTarget? target)
-    {
-        var effective = target ?? VideoTarget.Default;
-
-        PlaybackStatus status;
-        bool requested;
-        bool playbackStarted;
-        bool lastKnownVideo;
-        lock (_stateGate)
-        {
-            _videoTarget = effective;
-            status = _status;
-            requested = _uri is not null;
-            playbackStarted = _playbackStarted;
-            lastKnownVideo = _lastKnownVideo;
-        }
-
-        // Logged because a presentation change is otherwise invisible in the service log: when the
-        // picture ends up somewhere unexpected, this line says what the UI actually asked for.
-        _log($"video target: mode={effective.Mode} enabled={effective.Enabled} host=0x{effective.HostWindow:X} " +
-             $"rect={effective.X},{effective.Y} {effective.Width}x{effective.Height}");
-
-        _presenter?.SetTarget(effective);
-
-        PlayerVisibility(
-            VideoWindowPolicy.Decide(status, requested, lastKnownVideo, playbackStarted)
-                == VideoWindowMode.Shown);
-    }
-
     public async Task LoadAsync(Uri uri, string? metadataXml, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(uri);
@@ -161,8 +103,6 @@ public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
 
         // Hiding before the new file is opened avoids showing the tail of the previous video (or a
         // black frame from the freshly reset surface) while the new one buffers.
-        PlayerVisibility(show: false);
-
         var parsed = DidlLiteParser.Parse(metadataXml);
         var media = new MediaInfo(uri)
         {
@@ -291,7 +231,6 @@ public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
                 _needsReload = true;
             }
 
-            PlayerVisibility(show: false);
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -526,8 +465,6 @@ public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
 
         // Take the overlay down before the player goes away, otherwise a destroyed mpv surface could
         // leave a fullscreen window painting a blank frame during shutdown.
-        PlayerVisibility(show: false);
-
         await _player.DisposeAsync().ConfigureAwait(false);
         _commandGate.Dispose();
     }
@@ -652,55 +589,12 @@ public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
             }
         }
 
-        // One decision, from VideoWindowPolicy: show from the first video frame until Stop/Error,
-        // and treat the event as stale when it describes media the player is no longer serving.
-        PlayerVisibility(
-            VideoWindowPolicy.Decide(status, requested, _lastKnownVideo, playbackStarted)
-                == VideoWindowMode.Shown);
-
         _log($"player status {status.State} kind={status.MediaKind} pos={status.Position.TotalSeconds:F1} error={status.ErrorMessage}");
 
         // Eventing is fed from the same status the IPC snapshot and the overlay use, so a subscriber
         // can never be told something the renderer itself does not believe.
         TransportEventRaised?.Invoke(status);
         RenderingEventRaised?.Invoke(status.Volume, status.Muted);
-    }
-
-    /// <summary>
-    /// Applies the presentation window state, in one place, from every caller that can change it.
-    /// </summary>
-    /// <remarks>
-    /// Player events arrive on mpv's thread, DLNA commands on request threads and IPC commands on the
-    /// pipe thread. Centralising the decision here is what keeps a slow Stop from hiding a window a
-    /// fast Play has already claimed.
-    /// <para>
-    /// There is deliberately no "already applied" short circuit: the presenter itself makes
-    /// <see cref="VideoPresenter.ShowFullscreen"/>/<see cref="VideoPresenter.Hide"/> idempotent, and
-    /// remembering the last requested mode went stale as soon as another path (a media load, a
-    /// display change) touched the window, leaving the overlay up over a paused, not-yet-played
-    /// stream.
-    /// </para>
-    /// </remarks>
-    private void PlayerVisibility(bool show)
-    {
-        if (_presenter is null)
-        {
-            _log("video presenter unavailable; video will not be shown");
-            return;
-        }
-
-        if (show)
-        {
-            // Mode-aware: the presenter embeds into the UI window when the target says so. When it
-            // cannot embed it hides - a suspended target or one the UI has not filled in yet must
-            // not turn into a fullscreen overlay the user did not ask for.
-            _presenter.Show();
-            _log($"video presenter {_presenter.PresentationState} on monitor 0x{_presenter.MonitorHandle:X}");
-        }
-        else
-        {
-            _presenter.Hide();
-        }
     }
 
     private static string Describe(Uri uri)

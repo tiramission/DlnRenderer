@@ -253,35 +253,6 @@
                         </StackPanel>
                         <Border Style="{StaticResource DividerStyle}" />
 
-                        <Grid Padding="20,16" ColumnSpacing="32">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="260" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Style="{StaticResource RowTitleStyle}" Text="播放内核" />
-                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="mpv 与 VLC 共用同一套投屏界面与控制方式。某个片源在其中一个内核上解码异常时，切换到另一个重试。" />
-                            </StackPanel>
-                            <StackPanel
-                                Grid.Column="1"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Orientation="Horizontal"
-                                Spacing="16">
-                                <RadioButton
-                                    AutomationProperties.Name="mpv 内核"
-                                    Content="mpv"
-                                    GroupName="PlaybackEngine"
-                                    IsChecked="{x:Bind ViewModel.IsMpvEngine, Mode=TwoWay}"
-                                    ToolTipService.ToolTip="libmpv：解码兼容性广，默认内核" />
-                                <RadioButton
-                                    AutomationProperties.Name="VLC 内核"
-                                    Content="VLC"
-                                    GroupName="PlaybackEngine"
-                                    IsChecked="{x:Bind ViewModel.IsVlcEngine, Mode=TwoWay}"
-                                    ToolTipService.ToolTip="libvlc：第二内核，个别流媒体表现更好" />
-                            </StackPanel>
-                        </Grid>
                         <Border Style="{StaticResource DividerStyle}" />
 
                         <Grid Padding="20,16" ColumnSpacing="32">

@@ -10,7 +10,11 @@ dotnet build DlnRenderer.sln -c Debug
 dotnet test DlnRenderer.sln -c Debug
 ```
 
-实测结果（2026-12-01）：**457 通过 / 0 失败，0 跳过**（Core 67、Player 34、Dlna 230、Service 126）。
+实测结果（2026-12-01）：**360 通过 / 0 失败，0 跳过**（Core 84、Player 17、Dlna 228、Renderer 31）。
+
+> 用例数从 457 降到 360 是 0.6.0 换播放引擎的结果：删掉的 102 例全是引擎与原生窗口专属测试，
+> 替换它们的是 `SessionStateLifecycleTests` 的状态契约测试。明细见
+> [architecture.md](architecture.md) §12.4。
 
 连续 3 次完整运行均为 0 失败（`dotnet test DlnRenderer.sln -c Debug --no-build`）。
 
@@ -25,27 +29,19 @@ dotnet test DlnRenderer.sln -c Debug
 | `PlaybackStatusTests` | 默认值、`with` 不可变性、`MediaInfo` 必需 URI |
 | `SettingsStoreTests`（18） | 缺文件给默认值、读写往返、JSON 键名可读、损坏/错形/未知字段容错、非法设备名不落盘、长度上下界、原子写入（临时文件不残留）、覆盖写 |
 
-### 1.2 Player（34）
+### 1.2 Player（17）
 
-纯逻辑（不加载 native DLL）：
+纯逻辑，不加载任何 native 组件：
 
 | 测试 | 覆盖内容 |
 | --- | --- |
-| `MpvStateMapperTests`（6） | idle/paused/buffering/error 映射；映射结果在 `Transitioning` 下均为合法转换 |
+| `PlayerStatusPublisherTests`（14） | 节流窗口、状态机跳转、同状态去重、错误恢复、紧急发布绕过节流 |
 | `PositionThrottleTests`（3） | 首次必发、间隔内丢弃、`Reset` 强制放行 |
 
-原生集成（需要 `libmpv-2.dll`，缺失时以明确 Skip 跳过）：
+`MediaFoundationPlayer` 本身没有单元测试——它是对系统 API 的薄适配层，行为由
+`DlnRenderer.Renderer.Tests` 里的集成测试覆盖（真实解码、真实状态推进）。
 
-| 测试 | 覆盖内容 |
-| --- | --- |
-| 音频播放生命周期 | 真实解码 WAV：时长、`MediaKind.Audio`、播放推进、暂停后位置冻结、Seek、音量、静音、停止 |
-| 视频解码 | 真实解码 MP4 夹具：时长、`MediaKind.Video`、播放推进 |
-| 错误路径 | 打开不存在的文件 → `Error` + 非空错误信息 |
-| 资源释放 | 释放 < 5 s、重复释放安全、释放后调用抛 `ObjectDisposedException` |
-| 顺序加载 | 音频→视频→音频，类型正确、位置重置 |
-| 播放中释放 | 播放中释放 < 5 s |
-
-### 1.3 Dlna（230）
+### 1.3 Dlna（228）
 
 | 组 | 覆盖内容 |
 | --- | --- |
@@ -57,33 +53,20 @@ dotnet test DlnRenderer.sln -c Debug
 | `DidlLiteParserTests` | 字段提取、损坏/空/XXE 输入容错 |
 | `DlnaDeviceHostTests` | 回环上的真实 HTTP：描述/SCPD、SOAP 控制、Fault（含 `utf-8` 声明）、405/404/501、端口释放与冲突、重复启动 |
 
-### 1.4 Service（126）
+### 1.4 Renderer（31）
 
-本节只展开状态与媒体链路；窗口、GENA 与 RenderingControl 的服务层测试见 §4.1、§5.1。
+播放会话与协议联动。这些测试跑在**真实 Media Foundation** 上，不是 mock：
 
-`ServiceStartupOptionsTests` 覆盖命令行解析与设置的优先级：
-`ApplySettings` 只补未显式给出的值，`--device-name` / `--no-hwdec` 等命令行始终优先于文件设置。
+| 测试 | 数量 | 覆盖内容 |
+| --- | --- | --- |
+| `SessionStateLifecycleTests` | 7 | 会话状态契约（详见 §4.1） |
+| `RenderingControlIntegrationTests` | 10 | SOAP `SetVolume` 真正改变播放器音量、`GetVolume` 读回实际值、静音真实生效、音量变化触发 GENA 事件且携带实际值、快照与播放器一致、音量/静音在停止与切换媒体后保留、播放中与停止时均可设置、越界值 fault 且不改播放器、静音事件送达 |
+| `VolumeStateConsistencyTests` | 6 | 音量设置的"调用后即可见"契约、并发设置后最终值自洽 |
+| `SeekBehaviourTests` | 5 | Seek 命中、越界钳制、暂停态 Seek、Seek 后位置读回 |
+| `ServiceLogRetentionTests` | 3 | 日志保留与轮转 |
 
-`IpcServerTests` 通过真实 Named Pipe 验证：
-
-- 连接后收到初始快照，`GetStatus` 返回状态
-- `Play`/`Pause`/`Stop`/`Seek`/`SetVolume`/`SetMute` 到达渲染器
-- `SetVideoTarget` 完整往返：`VideoTarget` 的字段（含 `Enabled` 与 `CornerRadius`）到达渲染器
-  并原样读回——这是画面位置契约唯一的自动化守卫
-- 非法参数、未知命令、协议版本不一致均返回失败且不触达渲染器。
-  线协议版本当前是 **1.1**（`IpcProtocol.Version`）；版本校验用例用 `version: "0.9"` 断言错误
-  里含 `version`
-- **版本不匹配是"拒绝"，不是"断线"**：服务回 `success=false` 后连接仍然可用，因此脚本可以
-  在同一条管道上依次试多个版本（`tools/package/stop-service.ps1` 正是这么做的）
-- 渲染器失败被如实报告（不伪装为成功）
-- 状态变化会推送给已连接的客户端
-- 协议违规只断开该客户端，服务继续服务新客户端
-- 客户端断开后服务仍在监听，可重新连接
-- 多客户端可独立下发命令
-
-> 已知历史缺陷（已修复并有测试覆盖）：命名管道在异步模式下默认缓冲区很小，
-> 服务端推送快照与客户端下发命令同时发生时会出现双向写死锁，表现为测试进程挂起。
-> 修复方式是服务端显式指定 `IpcProtocol.PipeBufferBytes` 缓冲区。
+`IpcServerTests`（约 12 例）随单进程合并一起删除——不再有命名管道，也没有 `SetVideoTarget`
+需要往返验证。这条覆盖现在由 §4.1 的状态契约测试和 §2 的端到端脚本承担。
 
 ## 2. 真实链路验收（手工/脚本）
 
@@ -195,18 +178,19 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 - 未做长时间播放与网络中断恢复的压力测试。
 ---
 
-## 4. 投屏窗口：全屏、置顶、嵌入
+## 4. 投屏呈现：XAML 与两种显示方式
 
 ### 4.1 自动化覆盖
 
+画面不再是原生窗口，因此原来那一整套窗口测试（`VideoWindowPolicyTests` 15 例、
+`FullscreenGeometryTests` 11 例、`VideoPresenterTests` 19 例、`SessionWindowLifecycleTests` 9 例）
+随实现一起删除。取而代之的是**会话状态契约**测试，它不关心画面画在哪，只关心对外行为：
+
 | 测试 | 数量 | 覆盖内容 |
 | --- | --- | --- |
-| `VideoWindowPolicyTests` | 15 | Play 后全屏；Pause/Buffering/Transitioning 保持；Stop/Error 隐藏；**预加载（paused 但未 Play）不占屏**；纯音频不占屏；媒体切换时的陈旧事件不驱动窗口 |
-| `FullscreenGeometryTests` | 11 | 覆盖整块显示器（非工作区）；多显示器负坐标；首选显示器保持；显示器拔出回退；分辨率变化重算；真实桌面至少一个可用显示器 |
-| `VideoPresenterTests` | 19 | 真实 HWND：无标题栏/无边框的 WS_POPUP、`WS_EX_TOPMOST`、`WS_EX_TOOLWINDOW`、矩形等于某块显示器；重复 Show 幂等；Hide 保留 HWND 且退出置顶；**Hide 后再 Show 必须重新显示 mpv 子窗口并恢复尺寸**；反复 Play/Stop 循环；并发 Show/Hide 后状态自洽；Dispose 释放；<br>**嵌入**：`Embedded_target_reparents_the_window_into_the_host`、`Switching_back_to_fullscreen_detaches_from_the_host`（切换方向都要覆盖，残留 `WS_EX_TOPMOST` 会让画面在脱离时盖住所有窗口）<br>**失败方向**：`Embedded_without_a_usable_area_hides_instead_of_going_fullscreen`（旧行为是回退全屏，已反转）、`Fullscreen_mode_with_no_host_still_uses_the_overlay`、`A_suspended_target_hides_the_picture_instead_of_going_fullscreen` |
-| `SessionWindowLifecycleTests` | 9 | `RendererSession` + 真实 libmpv：Load 不占屏 / Play 占屏并置顶；Pause 保持、Stop 隐藏；播完自动隐藏；切换媒体复用同一 HWND；连续 Play/Stop；加载失败不留空白全屏；Seek/Pause 不掉出置顶；快照与窗口一致；`Switching_to_embedded_moves_a_playing_video_into_the_host_window`（**播放中**切嵌入，不是停了再播） |
+| `SessionStateLifecycleTests` | 7 | 加载后保持暂停（不自动播放）；Pause 保留会话与 URI；Stop 结束会话并清空位置；播完自然到达 Stopped；切换媒体后会话仍可用；Seek 后再 Pause 状态自洽；`CachedStatus` 与 `GetStatusAsync` 一致 |
 
-窗口相关测试归入 `video-window` collection（`DisableParallelization = true`）：置顶带是桌面级共享资源，并行执行会互相干扰。
+这些用例用 ffmpeg 现生成素材，跑在真实 Media Foundation 上，不是 mock。
 
 #### 有意留白：没有自动化覆盖的改动
 
@@ -214,46 +198,40 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 
 | 改动 | 为什么没有测试 | 人工验收方式 |
 | --- | --- | --- |
-| 悬浮控制条跟随主题、圆角、去边框 | 纯 UI 窗口属性（`SetWindowRgn` / `DWMWA_*`），无 App 测试项目 | 浅色/深色主题各看一次；圆角外不应有系统边框的白环 |
-| 画面圆角（`VideoTarget.CornerRadius`） | 需要真实 mpv 画面 + 视觉判断 | 窗口态投屏，四角应为圆角；全屏态应为直角 |
-| 挂起改到导航事件 | 时序行为，依赖 WinUI 框架 | 投屏中点设置图标：画面消失、音频继续、**不铺满屏幕** |
-| `ServiceClient.RequestRejected` | 无 App 测试项目 | 让服务与 UI 版本不一致，按播放键应给出中文提示而非重连 |
-| `RendererSnapshot.ServiceBuild` 自检 | UI 侧比对，无 App 测试项目 | 服务状态栏应显示"版本不一致"并降级为警告 |
-| `video target:` 诊断日志 | 日志文本 | 见 [architecture.md](architecture.md) §7.7 |
+| 画面出现在舞台内且被圆角裁剪 | 纯 XAML 布局，无 App 测试项目 | 投屏后画面应在舞台圆角内，不越界、不遮挡控制坞 |
+| 待机页与画面互斥 | `ShowsVideo` / `StandbyVisibility` 绑定 | 投屏后待机内容应消失；停止后应回来 |
+| 全屏覆盖整块屏幕 | 窗口状态，无 App 测试项目 | 切到全屏模式投屏，画面应铺满且无控件 |
+| 静态图片无进度条 | `PicturePresentation.IsStillImage` 有单测，但绑定效果需目视 | 投一张 JPEG，进度条应隐藏 |
+| 托盘菜单层级 | WinUIEx 内部行为 | 从 Win11 溢出面板打开菜单，应完整可见 |
 
 ### 4.2 真实服务端到端
 
-`tools/control-point/verify-fullscreen.ps1` 面向人工确认（Escape、Alt+Tab、Win 键）；
-自动化版本的 21 项检查通过 SOAP 驱动真实服务并读取 Win32 状态：
+`tools/control-point/renderer-check.ps1` 通过 SOAP 驱动真实渲染器：
 
 | 阶段 | 断言 |
 | --- | --- |
-| 启动 | 窗口隐藏、`WS_EX_TOOLWINDOW`、初始 1x1 |
-| `SetAVTransportURI` | 仍隐藏（预加载不抢屏） |
-| `Play` | 可见、置顶、覆盖整块显示器 |
-| `Pause` / `Seek` | 保持可见与置顶，HWND 不变 |
-| 切换媒体 | 同一 HWND，仍只有一个 mpv 表面 |
-| `Stop` | 隐藏、退出置顶、HWND 保留 |
-| 重新 `Play` | 同一 HWND 再次全屏 |
-| 服务退出 | 进程退出，无残留窗口 |
-
-实测：**26/26 通过**（显示器 2560x1440 @150% 缩放）。其中 4 项专门检查 mpv 子窗口是否可见、是否覆盖整窗——只看顶层窗口会漏掉"有声音无画面"。
+| `SetAVTransportURI` | 200，状态为 `TRANSITIONING` 或 `PAUSED` |
+| `Play` | 200，`GetTransportInfo` 报 `PLAYING` |
+| `Pause` | 200，报 `PAUSED_PLAYBACK` |
+| `Seek` | 200，`GetPositionInfo` 命中目标位置 |
+| `Stop` | 200，报 `STOPPED` |
+| `GetVolume` / `SetVolume` | 设置后读回一致 |
 
 ### 4.3 复现并修复的缺陷
 
-1. **DPI 未声明**：进程按 96 DPI 被虚拟化，2560x1440@150% 显示器报告为 1707x960，全屏窗口只覆盖屏幕 2/3。
-   必须在应用清单声明 `PerMonitorV2`；`Main` 运行后再调用 `SetProcessDpiAwarenessContext` 会被系统拒绝。
-2. **置顶样式未生效**：对隐藏窗口设置 `WS_EX_TOPMOST` 后 Windows 不保留该样式；必须在窗口可见后再置顶并回读验证。
-3. **预加载占屏**：libmpv 打开文件即为 paused，旧策略把 Paused 一律当"暂停中"，导致仅设置 URI 就黑屏。
-4. **Stop 后事件倒灌**：Stop 与 loadfile 交错时，旧文件的 end-file 会把状态改回 Stopped，令新文件卡在"已加载但未播放"。
-   现按 libmpv 的 playlist entry 编号丢弃过期事件。
-5. **状态机粘滞**：`Stopped -> Paused` 不是合法转换，重播时状态机被永久卡住；加载入口与真实播放恢复均显式经过 `Transitioning`。
-6. **快速 Play/Stop 后重载丢失事件**：重载带重试与有界等待，失败时明确报错而不是假装成功。
-7. **Stop 后再投屏只有声音没有画面**（回归）：`Hide` 会把 mpv 子窗口隐藏并缩到 1x1，而 `ShowFullscreen` 的幂等快速路径只检查顶层矩形，
-   于是顶层"看起来已全屏"直接返回，子窗口一直不可见。现快速路径同时校验子窗口可见性，正常路径显式调用 `ShowWindow(child, SW_SHOW)`。
-   该缺陷在真机 Stop→重播时复现，截图取证后修复。
----
+1. **投屏时界面停在待机页。** `MainPageViewModel` 的 dispatch 委托写成
+   `action => DispatcherQueue.GetForCurrentThread()?.TryEnqueue(...)`。这个委托在播放器线程上
+   被调用，`GetForCurrentThread()` 返回 null，所有状态更新被静默丢弃。
+   旧实现里画面在原生窗口里自己动，所以看不出来；画面搬进 XAML 后立刻暴露。
+   修复：构造时（UI 线程）捕获队列。
+2. **`Stop` 后状态到不了 `STOPPED`。** Media Foundation 没有 Stop，暂停并回原位仍是 `Paused`。
+   修复：清空 `Source` 才能到达 `MediaPlaybackState.None`；会话保留 URI 以便重播。
+3. **播放结束后控制端一直显示暂停。** 会话停在末帧的 `Paused`。修复：`MediaEnded` 置
+   `_ended` 标志，状态解析直接返回 `Stopped`。
+4. **`SessionStateLifecycleTests` 超时。** 测试进程没有消息泵，`MediaPlayer` 事件不投递。
+   修复：改为轮询 `PlaybackSession` 状态。三个用例从 30 秒超时变为通过，整套从 77 秒降到 11 秒。
 
+---
 ## 5. GENA 事件订阅与 RenderingControl
 
 ### 5.1 自动化覆盖
@@ -262,7 +240,7 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 | --- | --- | --- |
 | `GenaSubscriptionTests` | 23 | 订阅返回 SID/TIMEOUT、续订保留 SID、无效 SID → 412、SID+CALLBACK 混用 → 400、过期订阅不可续订、取消订阅与重复取消、缺失/错误头 → 412、回调 URL 安全策略、初始事件 `SEQ=0`、状态变化 SEQ 递增、相同状态不重复通知、多订阅者各自独立计数、RenderingControl 音量/静音事件、XML 转义、失败订阅者不影响他人、拒绝连接的端口、无响应回调超时、订阅数上限 → 500、服务关闭清理、过期清理 |
 | `RenderingControlServiceTests` | 35 | 音量读取/写入回读、边界 0/100、非法值（越界→601、格式错→402）不触及播放器、静音 0/1/true/false、非法布尔值拒绝、Channel 缺省为 Master、未知 Channel、未知/非法 InstanceID、未实现动作 → 401、预设、播放器故障 → 501 |
-| `RenderingControlIntegrationTests` | 10 | **真实 libmpv**：SOAP SetVolume 真正改变播放器音量、GetVolume 读回播放器值、静音真实生效、音量变化触发 GENA 事件且携带实际值、快照与播放器一致、音量/静音在停止与切换媒体后保留、播放中与停止时均可设置、越界值 fault 且不改播放器、静音事件送达 |
+| `RenderingControlIntegrationTests` | 10 | **真实播放器**：SOAP SetVolume 真正改变播放器音量、GetVolume 读回播放器值、静音真实生效、音量变化触发 GENA 事件且携带实际值、快照与播放器一致、音量/静音在停止与切换媒体后保留、播放中与停止时均可设置、越界值 fault 且不改播放器、静音事件送达 |
 | `VolumeStateConsistencyTests` | 5 | 连续写入后播放器与快照一致且每次写入立即可读、取消订阅与发布并发、快照与 SOAP 对静音的表述一致、慢回调下关闭不阻塞、播放失败后事件系统仍可用 |
 | `MpvCommandOrderingTests` | 5 | 音量/静音在 setter 返回后立即可观测、播放期间同样成立、连续写入以最后一次为准、越界拒绝 |
 
@@ -518,43 +496,60 @@ winapp ui click <图标 slug> -a explorer --right    # 右键菜单
 
 ### 9.1 做法
 
-协议层原来照抄 392 条格式声明，本阶段用**真实播放**替代声明：ffmpeg 自生成样片
-（无版权、单个 < 300 KB、不入库），由 libmpv 逐个加载、播放并观察位置推进。
+协议层原来照抄 392 条格式声明，现在用**真实播放**替代声明：ffmpeg 自生成样片
+（无版权、单个 < 300 KB、不入库），每个在**独立进程**里交给
+`Windows.Media.Playback.MediaPlayer`，位置时钟推进才算可播。
 
 ```powershell
 pwsh tools/media-compat/make-fixtures.ps1     # 生成样片到 artifacts/media-fixtures
 pwsh tools/media-compat/measure-media.ps1     # 跑测量并生成 docs/media-matrix.md
 ```
 
-`measure-media.ps1` 先跑 `MediaCompatibilityTests`，任何样片结果与文件名承诺不符就整体失败、
-不写文档——所以「矩阵里有一行」等价于「这条断言这次真的过了」，不是抄来的结论。
+一个进程测多个文件会出错：Media Foundation 把用过的解码器一直留在进程里，前一个文件的
+解码器会被算到后一个头上。第一次跑测量就踩了这个坑（WAV 被报成用了 Opus 解码器）。
 
-文件名即契约：`invalid-*`（不是媒体）与 `unsupported-*`（有封装无解码器）必须失败，
-其余必须播放。两个方向都断言，防止「删错声明」和「悄悄坏掉」两种情况。
+`measure-media.ps1` 还会记录每个样片加载了哪些解码器 DLL、这些 DLL 来自系统还是
+`WindowsApps` 下的 Store 包。"干净 Windows 上能不能播"因此是证据，不是按编码名猜的。
+
+硬断言只有一条：两个负样本（`invalid-not-media.mp4`、`unsupported-midi.mid`）必须失败。
+一个接受文本文件的渲染器对所有东西都报成功，矩阵就毫无意义。
 
 ### 9.2 实测结果
 
 | 项 | 结果 |
 | --- | --- |
-| 样片 | 22 个（20 可播 / 2 正确失败：`invalid-not-media.mp4`、`unsupported-midi.mid`） |
-| 视频容器 | mp4、mkv、mov、flv、avi、ts、webm、swf 全部可播 |
-| 编码 | H.264、HEVC 10bit、MPEG-4、MPEG-2、VP8、VP9、AV1 全部可播 |
-| 音频 | aac、ac3、flac、mp3、opus、pcm、vorbis 全部可播 |
-| 硬解 | H.264/VP9/HEVC10/AV1 → `d3d11va`，VP8 → `nvdec`，MPEG-2/MPEG-4 → 软件 |
-| 硬解回退 | 显式请求不存在的 `vaapi` → 回退软解，播放正常（D3） |
+| 样片 | 22 个（18 可播 / 4 正确失败） |
+| 不可播 | `invalid-not-media.mp4`、`unsupported-midi.mid`、`video-h264-aac.flv`、`video-flv1-mp3.swf` |
+| 干净 Windows 上可播 | 约 10 / 22（见下） |
 
-完整矩阵（含 ffmpeg/libmpv 版本、每个样片的实际解码方式）见 `docs/media-matrix.md`。
+**FLV 与 SWF 是真实的能力损失。** libmpv 时代两者都可播，Media Foundation 没有它们的
+解复用器，装任何扩展都无法解决。
 
-### 9.3 声明的收缩（D2，392 → 277）
+依赖 Store 扩展的格式（本机装齐了全部 5 个扩展）：
+
+| 格式 | 依赖的扩展 | 付费 |
+| --- | --- | --- |
+| HEVC | Microsoft.HEVCVideoExtension | 是 |
+| MPEG-2 | Microsoft.MPEG2VideoExtension | 是 |
+| AV1 | Microsoft.AV1VideoExtension | 否 |
+| VP8 / VP9 | Microsoft.VP9VideoExtensions | 否 |
+| Opus / Vorbis | Microsoft.WebMediaExtensions | 否 |
+
+完整矩阵（含每个样片实际加载的解码器与来源）见 `docs/media-matrix.md`。
+
+### 9.3 声明的收缩（392 → 277 → 32）
 
 移除类别与依据见 [`architecture.md`](architecture.md) §9.2；`SinkProtocolInfoTests` 把
-「不得声明图片 / DRM / MIDI / RealMedia / 音频冒充 video/*」钉成断言。
+「不得声明 FLV/SWF / 依赖扩展的编码 / 图片 / DRM / MIDI / RealMedia」钉成断言。
 
 ### 9.4 未覆盖
 
 - 只测 2.5 秒自生成样片：验证「能解码、能推进」，不覆盖长片、码率上限、seek 精度。
-- 只在本机（x64 + D3D11 显卡）测过；无硬解的机器走软解，格式集合一致但 CPU 占用不同。
+- **"干净 Windows 上可播 10 / 22"没有在真正未装扩展的机器上验证过**——它是从解码器 DLL
+  来源推出来的结论。要精确确认，需要一台干净的 Windows 11。
 - 没有真实第三方控制端投送 MKV/HEVC 的回归记录（真实客户端验收只覆盖了常见 mp4）。
+- ASS/SSA 复杂字幕的呈现质量未测；Media Foundation 的字幕渲染弱于 libass，这是已知退步。
+
 ## 10. 安装、升级与卸载
 
 分发形式只有一种：**用户级 MSIX**。渠道决策见 [`packaging.md`](packaging.md)，
@@ -591,7 +586,7 @@ pwsh tools/package/verify-service.ps1              # 体检
 
 - 清单**没有** `Category="windows.service"`、`packagedServices`、`localSystemServices`；
 - 清单**有** `Microsoft.WindowsAppRuntime.2` 依赖、`runFullTrust`、`windows.startupTask`；
-- 包里只有 `DlnRenderer.exe`、`libmpv-2.dll`、`AssetsAppIcon.ico`（渲染器是类库，不产生第二个 exe）。
+- 包里只有 `DlnRenderer.exe`、`Assets\AppIcon.ico`，且**不含** `libmpv-2.dll` / `libvlc\`（渲染器是类库，不产生第二个 exe）。
 
 ### 11.2 实测结果
 
@@ -603,10 +598,10 @@ pwsh tools/package/verify-service.ps1              # 体检
 | UI 启动 | session 1，`Responding=True`，有窗口句柄，无 Application 1000 崩溃事件 |
 | 服务 | 由 UI 拉起，**session 1**（上一版是 session 0） |
 | 日志位置 | `C:\Users\jaign\AppData\Local\DlnRenderer\logs\`（用户目录，未被虚拟化） |
-| 视频窗口 | `video surface created (hwnd …)`；投送时 `video presenter fullscreen/hidden` 正常切换 |
+| 画面 | 投送时 `MediaPlayerElement` 在舞台内显示，待机内容折叠 |
 | 真实控制端 192.168.1.72 | 取 `description.xml`/SCPD → `SUBSCRIBE` → `SetAVTransportURI` → `Play`，`Playing` |
-| 投送期间 mpv 错误 | **无**（上一版 session 0 下每次必现 swapchain 失败） |
-| 全量测试 | Core 67 / Player 34 / Dlna 230 / Service 126，共 457，0 失败 |
+| 投送期间播放器错误 | **无**（上一版 session 0 下每次必现 swapchain 失败） |
+| 全量测试 | Core 84 / Player 17 / Dlna 228 / Renderer 31，共 360，0 失败 |
 
 > 测试环境注意：机器提交内存吃紧时 `dotnet test` 会报 `OutOfMemoryException` 或
 > `Win32Exception 1455 页面文件太小`，与代码无关。`dotnet build-server shutdown` 后加 `-m:1` 串行即可。
@@ -647,19 +642,22 @@ pwsh tools/package/verify-service.ps1              # 体检
 `.github/workflows/ci.yml`，push/PR 到 `main`，`windows-latest`：
 
 1. Checkout + .NET 10（`global.json` 钉住 10.0.402，装 feature band）
-2. `scripts/fetch-libmpv.ps1 -Download` —— 拉评审过的那个 libmpv 构建，**双哈希**：先校验 7z
-   归档（`0f0ae941…`），再校验解出的 DLL（`e5812fba…`，即 `docs/licenses.md` 记录的指纹）
-3. `choco install ffmpeg` + 显式写 `GITHUB_PATH` + `ffmpeg -version` 断言（镜像不带 ffmpeg）
-4. `restore` → `build -c Debug -p:Platform=x64` → `test`（同参数 + `--filter`，`--no-build`）
-5. 跑 `stage-legal-files.ps1` 并断言 `LICENSE` / `THIRD-PARTY-NOTICES.md` / `LICENSES/` 就位
+2. `choco install ffmpeg` + 显式写 `GITHUB_PATH` + `ffmpeg -version` 断言（镜像不带 ffmpeg；
+   `SessionStateLifecycleTests` 用它生成素材）
+3. `restore` → `build -c Debug -p:Platform=x64` → `test`（同参数，`--no-build`，**无过滤条件**）
+4. 跑 `stage-legal-files.ps1` 并断言 `LICENSE` / `THIRD-PARTY-NOTICES.md` / `LICENSES/` 就位
    （守住“分发包必带法律文件”的契约）
+
+0.6.0 起 CI 不再供应 native 依赖——播放引擎是操作系统的一部分。也不再有按测试名排除的
+过滤条件：0.5.0 时排除过一个"硬件解码必须被选中"的测试，现在 Media Foundation 不回报实际
+解码方式，没有可断言的等价物。
 
 **为什么是 Debug 而不是 Release**：`DlnRenderer.csproj` 对非 Debug 配置设 `PublishReadyToRun=True`，
 WinUI/AppSDK 的构建目标会把 R2R 优化带进 `dotnet build`，runner 上缺 RID 运行时包直接报
 `a valid runtime package was not found`。Release 发布路径由 `tools/package/build-msix.ps1`
 （显式 `-a x64`）覆盖，不进 CI。
 
-### 12.2 绿色结果（run 39708351714，2026-10-22）
+### 12.2 绿色结果（历史快照：run 39708351714，2026-10-22）
 
 | 项目 | 结果 |
 | --- | --- |
@@ -668,6 +666,9 @@ WinUI/AppSDK 的构建目标会把 R2R 优化带进 `dotnet build`，runner 上�
 | Dlna | 222 / 222 |
 | Service | 115 / 115（含 8 个用 ffmpeg 现生成素材的窗口生命周期测试，真实运行） |
 | 合计 | **402 通过 / 0 失败 / 0 跳过**，日志含 libmpv 归档哈希、ffmpeg 9.0.2 版本行 |
+
+> 这是 0.5.0 之前的运行记录，保留是因为它记录了 CI 曾经的样子。当时的步骤（拉取 libmpv）
+> 与用例数都已不适用于当前代码。
 
 本次运行的三个"看不见的"断言（均实际核对过日志）：
 
@@ -690,20 +691,16 @@ WinUI/AppSDK 的构建目标会把 R2R 优化带进 `dotnet build`，runner 上�
 
 ### 12.4 CI 环境事实（不是产品缺陷）
 
-- **runner 虚拟机没有可用硬解**：`dxva2_vld` 初始化失败，mpv 回退软解。因此
-  `MediaCompatibilityTests.Hardware_decoding_is_used_when_the_machine_supports_it` 被按全名
-  排除——它断言的是“机器有解码器时必须用上”，前提是机器有解码器。同一测试在真实 GPU 机器
-  通过；覆盖软解回退的兄弟测试在 CI 正常运行。
 - **镜像不带 ffmpeg**：由 choco 安装，`-version` 断言保证路径正确时才继续。
-- **镜像不带 libmpv**（刻意不入库）：由 `-Download` 拉取，校验失败则步骤报错。
+- **不再需要供应 libmpv**：播放引擎是操作系统组件。
+- **不再有 GPU 相关排除**：没有断言硬件解码的测试了（见 §12.1）。
 
-### 12.5 三条路径的本地实测（2026-10-22，Windows 11 26300）
+### 12.5 本机路径实测（2026-12-01，Windows 11 26300）
 
 | 路径 | 结果 |
 | --- | --- |
-| libmpv + ffmpeg + GPU 齐全 | 403 通过 / 0 失败 / 0 跳过 |
-| 移走 `libmpv-2.dll` | Service 92 通过 / **23 跳过** / 0 失败，跳过消息指向 `scripts/fetch-libmpv.ps1` |
-| 从 PATH 隐藏 ffmpeg | Service 107 通过 / **8 跳过** / 0 失败，消息指向安装 ffmpeg |
+| 全量（ffmpeg 可用） | 360 通过 / 0 失败 / 0 跳过 |
+| 从 PATH 隐藏 ffmpeg | 会话状态测试跳过，其余全部通过，跳过消息指向安装 ffmpeg |
 
 ### 12.5b 发布工作流（`release.yml`）
 
@@ -812,7 +809,7 @@ CI 上有时候能过，只是因为状态偶尔先走到 `Stopped`。修法是�
 | 检查 | 结果 |
 | --- | --- |
 | `dotnet build DlnRenderer.sln -c Debug -p:Platform=x64` | 成功，0 警告 0 错误 |
-| `dotnet test … --no-build` | **457 通过 / 0 失败 / 0 跳过**（Core 67、Player 34、Dlna 230、Service 126） |
+| `dotnet test … --no-build` | **360 通过 / 0 失败 / 0 跳过**（Core 84、Player 17、Dlna 228、Renderer 31） |
 | 新增 `FirewallCoverageTests` | 16 个：端口/协议/范围/列表匹配、程序限定（按文件名，覆盖 MSIX 版本化路径）、profile 阻断与覆盖、防火墙关闭、无网络、不可读策略、端口号透传、大小写与 `DomainAuthenticated` 映射 |
 
 ### 13.2 真实策略读取（本机，Windows 11 26300）

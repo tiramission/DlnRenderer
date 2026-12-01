@@ -41,14 +41,12 @@
         </StackPanel>
 
         <!--
-            The stage: the service embeds the picture into exactly this border (the page reports its
-            rectangle in physical pixels over IPC).
+            The stage: where the picture goes.
 
-            While a picture is on screen the standby panel is collapsed rather than merely covered.
-            Covering is not enough: the video is a native child window that sits *beside* the XAML
-            content, so whether the panel shows through depends on which the compositor draws last -
-            and in embedded mode it does show through, as a title and file name floating over the
-            photo. Hiding it is the only thing that behaves the same in both modes.
+            The picture is a MediaPlayerElement now, so it is an ordinary XAML element in this
+            layout. It used to be a native child window that sat *beside* the XAML content, which is
+            why the standby panel had to be collapsed rather than merely covered, and why the page
+            had to report its rectangle in physical pixels to another process.
         -->
         <Border
             x:Name="StageHost"
@@ -58,6 +56,16 @@
             BorderThickness="1"
             CornerRadius="8">
             <Grid>
+                <!--
+                    The picture. Transport controls are off: the dock below the stage owns every
+                    command, and a second set of controls over the video would fight it.
+                -->
+                <MediaPlayerElement
+                    x:Name="PlayerElement"
+                    AreTransportControlsEnabled="False"
+                    Stretch="Uniform"
+                    Visibility="{x:Bind ViewModel.VideoVisibility, Mode=OneWay}" />
+
                 <!--
                     Standby: what a control point will find. The cover keeps its place in the
                     hierarchy even when the control point sent none - the glyph fills in.

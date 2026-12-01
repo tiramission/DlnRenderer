@@ -9,6 +9,74 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
 
 ## [未发布]
 
+## [0.6.0] - 2026-12-01
+
+播放引擎换成 Windows 自带的 Media Foundation，包体积从 131 MB 降到十几 MB，界面与画面的
+层级问题彻底消失。代价是格式覆盖收窄，这一版有明确的能力变化，升级前请读「不兼容的变化」。
+
+### 不兼容的变化
+
+- **播放引擎从 libmpv / libVLC 换成 Media Foundation。** 两套随包 native 引擎全部移除，
+  改用 `Windows.Media.Playback.MediaPlayer` + XAML `MediaPlayerElement`。
+  - 不再能播放 **FLV** 与 **SWF**：Media Foundation 没有这两个容器的解复用器，装任何
+    解码器扩展都无济于事。
+  - **HEVC、AV1、MPEG-2、VP9、Vorbis** 改为依赖用户自行安装的 Microsoft Store 解码器扩展，
+    其中 HEVC 与 MPEG-2 是付费扩展。没有扩展的机器上这些内容无法播放。
+  - 实测：装齐扩展时 18/22 样片可播；干净 Windows 上约 10/22。逐条结果见
+    `docs/media-matrix.md`。
+  - 音频输出设备选择、实际硬件解码方式查询不再可用。
+- **`SinkProtocolInfo` 从 277 条收到 32 条。** 移除了 Media Foundation 完全不支持的容器
+  （FLV、SWF）与依赖付费扩展的编码。控制端不会再推送这些内容——这是有意的：与其让手机
+  投一个必然失败的格式，不如让它在列表里就看不到。
+- **视频不再是原生子窗口。** 画面现在是 XAML 里的普通元素，因此：
+  - 嵌入模式（窗口 UI）与全屏模式共用同一棵 XAML 树，不再有独立的置顶窗口。
+  - 全屏模式下把窗口关到托盘时，画面随窗口一起隐藏，音频继续播放。0.5.0 里全屏窗口归
+    独立服务进程所有，关到托盘后仍覆盖屏幕。
+- **包体积从 131 MB 降到十几 MB。**
+
+### 移除
+
+- `VideoPresenter`（1179 行）、`VideoWindowPolicy`、`MonitorInterop`、`MonitorEventsListener`、
+  `FullscreenGeometry`、`TopmostWindow`、`VideoTarget` 及其几何契约。
+- `src/DlnRenderer.Player/Mpv/`、`Vlc/`、`native/`，`scripts/fetch-libmpv.ps1`、
+  `tools/verify-libmpv.ps1`。
+- `LibVLCSharp` 与 `VideoLAN.LibVLC.Windows` 两个包引用。
+- 设置页的「播放内核」单选组（mpv / VLC），以及 `RendererSettings.PlaybackEngine`。
+- `hash-release.ps1` 的 `libmpvSha256` 指纹；CI 与发布流程里的 `fetch-libmpv` 与 7z 步骤。
+- `LICENSES/` 从 13 份减到 2 份：其余文本只服务于已移除的 native 组件。
+
+### 修复
+
+- **投屏时界面一直停在待机页。** `MainPageViewModel` 的 dispatch 委托在播放器线程上调用
+  `DispatcherQueue.GetForCurrentThread()`，拿到 null，所有状态更新被静默丢弃。旧实现里画面在
+  原生窗口里自己动，所以这个缺陷看不出来；画面搬进 XAML 后立刻暴露。改为在构造时（UI 线程）
+  捕获队列。
+- **停止后状态到不了 STOPPED。** Media Foundation 没有 Stop，暂停并回原位仍停在 `Paused`。
+  改为清空 `Source`——这是到达 `MediaPlaybackState.None` 的唯一途径。会话保留 URI，
+  后续 Play 会重新加载同一媒体。
+- **播放结束后控制端一直显示暂停按钮。** 会话停在末帧的 `Paused`。现在记录 `_ended` 标志，
+  状态解析直接返回 `Stopped`，Play 时清除。
+- **`SessionStateLifecycleTests` 超时。** 测试进程没有消息泵，`MediaPlayer` 的事件不投递。
+  改为轮询 `PlaybackSession` 状态后三个失败测试通过，整套测试从 77 秒降到 11 秒。
+
+### 文档
+
+- `architecture.md` §4（播放引擎）、§7（投屏呈现）、§9（媒体能力边界）、§11（许可证）、
+  §12（迁移记录）重写；§12 由「双播放内核」改为本次迁移的记录。
+- `media-matrix.md` 由新工具重新生成：每个样片在独立进程中播放，并记录它加载了哪些解码器
+  DLL、这些 DLL 来自系统还是 Store 扩展。「干净 Windows 上能不能播」由此成为证据，而不是
+  按编码名猜。
+- `tools/media-compat/measure-media.ps1` 改为驱动 `tools/media-compat/MfProbe`；
+  `media-matrix.md` 现在可以真正一键重跑。
+- `licenses.md`、`THIRD-PARTY-NOTICES.md` 删除 libmpv / libvlc 条目。项目代码的许可证
+  **未改动**，仍是 GPL-2.0-or-later——改许可证是项目所有者的决定，不在这次迁移范围内。
+
+### 测试
+
+462 → 360 例。减少的 102 例全部是引擎专属测试（libmpv 调用顺序与信号映射、libvlc 状态映射
+与音量 bug、已删除的窗口层）。新增 `SessionStateLifecycleTests`（7 例）覆盖会话状态契约。
+
+
 ## [0.5.0] - 2026-12-01
 
 单个进程、托盘改用 WinUIEx，并修掉三处一直在影响使用的缺陷。这一版有行为变化，升级前请读「不兼容的变化」。

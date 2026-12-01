@@ -48,11 +48,11 @@ public class SeekBehaviourTests : IDisposable
         }
     }
 
-    [MpvFFmpegFact]
+    [Fact]
     public async Task Seek_while_playing_moves_the_player()
     {
         var media = CreateVideo(seconds: 20);
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         await ctx.Session.LoadAsync(new Uri(media), Didl(media), CancellationToken.None);
         await WaitUntil(
@@ -74,11 +74,11 @@ public class SeekBehaviourTests : IDisposable
             ctx.LogPath);
     }
 
-    [MpvFFmpegFact]
+    [Fact]
     public async Task Seek_after_stop_returns_at_once_and_is_applied_by_the_reload()
     {
         var media = CreateVideo(seconds: 20);
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         await ctx.Session.LoadAsync(new Uri(media), Didl(media), CancellationToken.None);
         await WaitUntil(
@@ -116,11 +116,11 @@ public class SeekBehaviourTests : IDisposable
             ctx.LogPath);
     }
 
-    [MpvFFmpegFact]
+    [Fact]
     public async Task Play_after_seek_starts_at_the_requested_position()
     {
         var media = CreateVideo(seconds: 20);
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         await ctx.Session.LoadAsync(new Uri(media), Didl(media), CancellationToken.None);
         await WaitUntil(

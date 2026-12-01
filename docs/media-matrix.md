@@ -1,19 +1,31 @@
 # 媒体兼容性矩阵（实测）
 
 > 本文件由 `pwsh tools/media-compat/measure-media.ps1` 生成，数据来自**真实播放**：
-> 样片用 ffmpeg 自生成（无版权、单个 < 300 KB，不入库），由 `MediaCompatibilityTests`
-> 通过 libmpv 逐个加载、播放并观察位置推进。声明过但实测不可播的条目已从
-> `SinkProtocolInfo` 移除。
+> 样片用 ffmpeg 自生成（无版权、单个 < 300 KB，不入库），每个都在**独立进程**里交给
+> `Windows.Media.Playback.MediaPlayer` 加载，位置时钟推进才算可播。
+>
+> "干净 Windows" 一栏来自解码器 DLL 的来源（`@store` = 可选 Store 包，其余随 Windows），
+> 不是从编码名推断的。
 
 ## 测量环境
 
 | 项 | 值 |
 | --- | --- |
-| 日期 | 2026-10-21 |
+| 日期 | 2026-12-01 |
 | 系统 | Microsoft Windows NT 10.0.26300.0 |
-| libmpv | v0.42.0-239-g6a9819831 |
+| 播放引擎 | Media Foundation（`Windows.Media.Playback.MediaPlayer`） |
 | ffmpeg（生成样片） | 9.0.2-full_build-www.gyan.dev |
-| 样片数 | 22（20 可播 / 2 不可播） |
+| 样片数 | 22（18 可播 / 4 不可播） |
+
+本机安装的可选解码器扩展：
+
+| 扩展 | 版本 |
+| --- | --- |
+| Microsoft.MPEG2VideoExtension | 1.2.32.0 |
+| Microsoft.WebMediaExtensions | 2.1.51.0 |
+| Microsoft.AV1VideoExtension | 2.0.35.0 |
+| Microsoft.HEVCVideoExtension | 2.5.48.0 |
+| Microsoft.VP9VideoExtensions | 1.2.48.0 |
 
 复现：
 
@@ -24,63 +36,76 @@ pwsh tools/media-compat/measure-media.ps1   # 重新测量并覆盖本文件
 
 ## 视频
 
-| 样片 | 编码 · 容器 | 时长 | 实际解码 | 结论 |
+| 样片 | 编码 · 容器 | 实际加载的解码器 | 结论 | 干净 Windows |
 | --- | --- | --- | --- | --- |
-| `invalid-not-media.mp4` | not-media · mp4 | — | software | 不可播（unrecognized file format） |
-| `video-av1-opus.webm` | av1-opus · webm | 2.52 s | d3d11va-copy | 可播 |
-| `video-flv1-mp3.swf` | flv1-mp3 · swf | 1.20 s | software | 可播 |
-| `video-h264-aac.flv` | h264-aac · flv | 2.48 s | d3d11va-copy | 可播 |
-| `video-h264-aac.mkv` | h264-aac · mkv | 2.52 s | d3d11va-copy | 可播 |
-| `video-h264-aac.mov` | h264-aac · mov | 2.52 s | d3d11va-copy | 可播 |
-| `video-h264-aac.mp4` | h264-aac · mp4 | 2.52 s | d3d11va-copy | 可播 |
-| `video-h264-dualaudio-subrip.mkv` | h264-dualaudio-subrip · mkv | 2.52 s | d3d11va-copy | 可播 |
-| `video-hevc10-aac.mp4` | hevc10-aac · mp4 | 2.52 s | d3d11va-copy | 可播 |
-| `video-mpeg2-ac3.mkv` | mpeg2-ac3 · mkv | 2.52 s | software | 可播 |
-| `video-mpeg2-mp2.ts` | mpeg2-mp2 · ts | 2.52 s | software | 可播 |
-| `video-mpeg4-mp3.avi` | mpeg4-mp3 · avi | 2.56 s | software | 可播 |
-| `video-vp8-opus.webm` | vp8-opus · webm | 2.52 s | nvdec-copy | 可播 |
-| `video-vp9-opus.mkv` | vp9-opus · mkv | 2.52 s | d3d11va-copy | 可播 |
+| `invalid-not-media.mp4` | not-media · mp4 | — | 不可播（SourceNotSupported） | 不可播 |
+| `video-av1-opus.webm` | av1-opus · webm | av1decodermft_store.dll@store, MSOpusDecoder.dll@system | 可播 | 需扩展 |
+| `video-flv1-mp3.swf` | flv1-mp3 · swf | — | 不可播（SourceNotSupported） | 不可播 |
+| `video-h264-aac.flv` | h264-aac · flv | — | 不可播（SourceNotSupported） | 不可播 |
+| `video-h264-aac.mkv` | h264-aac · mkv | msmpeg2vdec.dll@system | 可播 | **可播** |
+| `video-h264-aac.mov` | h264-aac · mov | msmpeg2vdec.dll@system | 可播 | **可播** |
+| `video-h264-aac.mp4` | h264-aac · mp4 | msmpeg2vdec.dll@system | 可播 | **可播** |
+| `video-h264-dualaudio-subrip.mkv` | h264-dualaudio-subrip · mkv | msmpeg2vdec.dll@system | 可播 | **可播** |
+| `video-hevc10-aac.mp4` | hevc10-aac · mp4 | HEVCDECODER_STORE.dll@store | 可播 | 需扩展 |
+| `video-mpeg2-ac3.mkv` | mpeg2-ac3 · mkv | msmpeg2vdec_store.dll@store | 可播 | 需扩展 |
+| `video-mpeg2-mp2.ts` | mpeg2-mp2 · ts | msmpeg2vdec_store.dll@store | 可播 | 需扩展 |
+| `video-mpeg4-mp3.avi` | mpeg4-mp3 · avi | — | 可播 | **可播** |
+| `video-vp8-opus.webm` | vp8-opus · webm | MSOpusDecoder.dll@system, msvp9dec_store.dll@store | 可播 | 需扩展 |
+| `video-vp9-opus.mkv` | vp9-opus · mkv | MSOpusDecoder.dll@system, msvp9dec_store.dll@store | 可播 | 需扩展 |
 
 ## 音频
 
-| 样片 | 编码 · 容器 | 时长 | 结论 |
-| --- | --- | --- | --- |
-| `audio-aac.m4a` | aac · m4a | 2.50 s | 可播 |
-| `audio-ac3.ac3` | ac3 · ac3 | 2.51 s | 可播 |
-| `audio-flac.flac` | flac · flac | 2.50 s | 可播 |
-| `audio-mp3.mp3` | mp3 · mp3 | 2.50 s | 可播 |
-| `audio-opus.opus` | opus · opus | 2.51 s | 可播 |
-| `audio-pcm.wav` | pcm · wav | 2.50 s | 可播 |
-| `audio-vorbis.ogg` | vorbis · ogg | 2.50 s | 可播 |
-| `unsupported-midi.mid` | midi · mid | — | 不可播（unrecognized file format） |
+| 样片 | 编码 · 容器 | 实际加载的解码器 | 结论 | 干净 Windows |
+| --- | --- | --- | --- | --- |
+| `audio-aac.m4a` | aac · m4a | — | 可播 | **可播** |
+| `audio-ac3.ac3` | ac3 · ac3 | — | 可播 | **可播** |
+| `audio-flac.flac` | flac · flac | MSFlacDecoder.dll@system | 可播 | **可播** |
+| `audio-mp3.mp3` | mp3 · mp3 | — | 可播 | **可播** |
+| `audio-opus.opus` | opus · opus | FFmpegInterop.dll@store, MSOpusDecoder.dll@system | 可播 | 需扩展 |
+| `audio-pcm.wav` | pcm · wav | — | 可播 | **可播** |
+| `audio-vorbis.ogg` | vorbis · ogg | FFmpegInterop.dll@store | 可播 | 需扩展 |
+| `unsupported-midi.mid` | midi · mid | — | 不可播（SourceNotSupported） | 不可播 |
 
-## 硬件解码（D3）
+## 与 0.5.0（libmpv）的对比
 
-实际解码方式由 `MpvPlayer.CurrentHardwareDecodingMethod` 读取 mpv 的 `hwdec-current`，
-不是“请求了什么”，而是“mpv 真正用了什么”。
-
-| 场景 | hwdec-current | 结果 |
+| 项 | libmpv（0.5.0） | Media Foundation（0.6.0） |
 | --- | --- | --- |
-| `hwdec-auto-safe-sample-video` | d3d11va-copy | 播放正常 |
-| `hwdec-vaapi-fallback` | software | 播放正常 |
+| 可播样片（装齐扩展） | 20 / 22 | 18 / 22 |
+| 干净 Windows 上可播 | 20 / 22（解码器随包） | 见上表 干净 Windows 列 |
+| FLV / SWF | 可播 | 不可播 |
+| HEVC / MPEG-2 / AV1 / VP9 / Vorbis | 可播（随包解码器） | 依赖 Store 扩展 |
+| 硬件解码查询 | `hwdec-current` 可查 | 系统内部处理，不暴露 |
 
-## 因实测/无解码器而从声明中移除的条目（D2）
+这个代价换来的是：包从 131 MB 降到十几 MB，且不再因为随包 GPL 解码器而受制于其许可证。
 
-移除 115 条（392 → 277），分类与依据：
+## 声明的收缩（第二次）
+
+`SinkProtocolInfo` 从 277 条收到 32 条。第一次收缩（392 → 277）移除了无解码器格式、
+DRM profile、占位值和静态图片；这次按新引擎的实际能力再收一次：
 
 | 类别 | 例子 | 依据 |
 | --- | --- | --- |
-| 音频内容被声明成 `video/*` | `video/mp3`、`video/wma`、`video/wav` | 声明本身是错的；控制端会以错误 MIME 投送 |
-| libavcodec 没有解码器 | RealMedia（`video/rmvb`、`audio/x-ra`）、MIDI（`audio/midi`）、ATRAC3、QCELP | MIDI 用手工构造的 SMF 实测：`unrecognized file format`；其余格式无法生成样片，按无解码器记录 |
-| DRM 保护的 profile | `WMDRM_WMA*`、`WMDRM_WMV*` | 渲染器没有 DRM 能力，声明即虚假承诺 |
-| 占位值 | `video/unknown`、`audio/unknown` | 从别的设备抄来的占位项 |
-| 静态图片 | `image/jpeg`、`image/png` 等 60 余条 | 没有幻灯片功能：mpv 显示一帧后立即结束，看起来像投屏失败 |
+| Media Foundation 完全不支持的容器 | `video/x-flv`、`video/swf`、`application/x-shockwave-flash` | 实测 `SourceNotSupported`，装扩展也无法播放 |
+| 依赖 Store 扩展的编码 | `audio/ogg`、`audio/opus`、`audio/vorbis`、`audio/x-ms-wma`、`video/x-ms-wmv`、`video/x-ms-asf`、`video/x-msvideo` | 声明它们等于向控制端承诺一台干净机器做不到的事 |
+| 静态图片（延续第一次收缩） | `image/*` | 没有幻灯片功能 |
 
-保留的 `video/swf` / `application/x-shockwave-flash` 是实测结论：ffmpeg 封装的 SWF（FLV1+MP3）可播。
+保留的 32 条覆盖 MP4/M4V/MOV/MKV/MPEG/MP2T、MP3/MP4 音频/M4A/AAC/ADTS/FLAC/WAV/L16，
+以及 12 个常用 DLNA.ORG_PN profile。
+
+**HEVC、AV1、VP9、MPEG-2 的编码本身没有单独声明**：它们的容器（MP4、MKV、WebM）在清单里，
+控制端按容器投送，能否解码取决于目标机器是否装了扩展。按容器声明让装了扩展的用户能用，
+按编码声明则会在干净机器上制造必败的投送。
+
+## FLV 与 SWF 的丢失
+
+libmpv 时代这两个容器可播（FFmpeg 有完整解复用器），Media Foundation 完全打不开——
+装任何解码器扩展都没用，因为缺的是容器解析而不是解码器。这是换引擎后真实丢失的能力，
+`SinkProtocolInfo` 已移除这两个声明，控制端不会再推送它们。
 
 ## 未覆盖 / 已知限制
 
-- 只测了本机（x64 + D3D11 显卡）。老机器没有硬解时，视频走软件解码，CPU 占用更高，但不受影响的格式集合一致。
-- 只测 2.5 秒自生成样片，验证的是“能不能解码与推进”，不是长片、码率上限或 seek 精度。
-- 内嵌字幕与双音轨样片（`video-h264-dualaudio-subrip.mkv`）可以播放，但渲染器尚未暴露字幕/音轨选择（见 [`architecture.md`](architecture.md) §9.4）。
+- 只测了本机。"干净 Windows" 一栏是从解码器 DLL 来源推出来的结论，**没有在真正未装扩展的机器上跑过**。
+- 只测 2.5 秒自生成样片，验证的是"能不能解码与推进"，不是长片、码率上限或 seek 精度。
+- 内嵌字幕与双音轨样片可以播放，但渲染器尚未暴露字幕/音轨选择（见 docs/architecture.md §9.4）。ASS/SSA 复杂字幕的呈现质量未测。
+- 硬件解码方式不可查：`HardwareDecoding` 设置会传给播放器，但系统不回报实际用了哪种解码器。
 

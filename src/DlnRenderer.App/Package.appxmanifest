@@ -18,16 +18,17 @@
   <Identity
     Name="DlnRenderer"
     Publisher="CN=AppPublisher"
-    Version="0.5.0.0" />
+    Version="0.6.0.0" />
 
   <Properties>
     <DisplayName>DlnRenderer</DisplayName>
     <PublisherDisplayName>DlnRenderer contributors</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <!--
-      libmpv is GPL-2.0-or-later (docs/licenses.md). Users must be able to replace the DLL, and
-      package integrity enforcement would block that, so it is explicitly off. Everything else in
-      the package is still signed as a whole.
+      Package integrity enforcement stays off. It was turned off when the package carried a GPL
+      libmpv DLL that users had a licence right to replace; that DLL is gone as of 0.6.0, but
+      leaving the setting alone keeps the upgrade path identical for existing installs. Everything
+      in the package is still signed as a whole.
     -->
     <uap10:PackageIntegrity>
       <uap10:Content Enforcement="off"/>

@@ -3,22 +3,22 @@
 本文件记录**为什么这样设计**，以及每个决定在真机上验证到什么程度。凡未在本机验证的内容
 一律标注为"未验证"，不做推断性结论。验证的完整证据见 [`testing.md`](testing.md)。
 
-- 最近更新：2026-12-01（分发形式收敛为单一 MSIX 渠道）
+- 最近更新：2026-12-01（播放引擎迁移到 Media Foundation）
 
 | 节 | 内容 |
 | --- | --- |
 | §1 | 环境与工具链（实测） |
 | §2 | 模块划分与依赖方向 |
 | §3 | DLNA 协议层为什么自研 |
-| §4 | libmpv 接入：来源、许可证判定、渲染方案、线程模型 |
+| §4 | 播放引擎：Media Foundation 的接入、线程模型、状态映射 |
 | §5 | DLNA 协议覆盖与关键设计决定 |
 | §6 | 局域网发现失败的五个根因（真实手机控制端） |
-| §7 | 投屏窗口：全屏、置顶、嵌入；托盘图标与托盘菜单 |
+| §7 | 投屏呈现：XAML 画面、两种显示方式；托盘图标与托盘菜单 |
 | §8 | GENA 事件订阅与 RenderingControl |
 | §9 | 媒体能力边界 |
 | §10 | 分发与运行形态（MSIX 单一渠道） |
 | §11 | 许可证与可复现发布 |
-| §12 | 双播放内核与播放界面重构 |
+| §12 | 0.6.0 迁移记录：双 native 引擎 → Media Foundation |
 
 ---
 
@@ -90,13 +90,13 @@ winapp new --template winui-mvvm --name DlnRenderer --output src/DlnRenderer.App
 
 | 项目 | 职责 | 依赖 |
 | --- | --- | --- |
-| `DlnRenderer.App` | WinUI 3 界面 + 渲染器宿主：状态展示、设置、托盘，持有播放器与视频窗口 | Core, Service |
-| `DlnRenderer.Core` | 领域模型、播放状态机、`IMediaPlayer`、`VideoTarget`、设置、防火墙判定 | 无（不引用 WinUI 或 native） |
+| `DlnRenderer.App` | WinUI 3 界面 + 渲染器宿主：状态展示、设置、托盘、`MediaPlayerElement` | Core, Renderer |
+| `DlnRenderer.Core` | 领域模型、播放状态机、`IMediaPlayer`、设置、防火墙判定 | 无（不引用 WinUI） |
 | `DlnRenderer.Dlna` | SSDP、HTTP、SOAP、AVTransport、ConnectionManager、RenderingControl、GENA、DIDL | Core |
-| `DlnRenderer.Player` | `MpvPlayer`（P/Invoke libmpv）与 `VlcPlayer`（LibVLCSharp），实现 `IMediaPlayer` | Core |
-| `DlnRenderer.Renderer` | 类库：播放会话、DLNA 宿主、原生视频窗口（不是可执行文件） | Core, Dlna, Player |
+| `DlnRenderer.Player` | `MediaFoundationPlayer`（唯一的 `IMediaPlayer` 实现） | Core |
+| `DlnRenderer.Renderer` | 类库：播放会话、DLNA 宿主（不是可执行文件） | Core, Dlna, Player |
 
-`Core` 不反向依赖任何上层。协议层不引用原生播放器，因此可以脱离 libmpv 测试。
+`Core` 不反向依赖任何上层。协议层不引用播放器，因此可以脱离播放引擎测试。
 
 ### 2.1 进程职责
 
@@ -112,8 +112,8 @@ winapp new --template winui-mvvm --name DlnRenderer --output src/DlnRenderer.App
 - IPC 层本身：协议、帧、服务端、客户端共约 1100 行，外加一份协议文档。
 - 生命周期：MSIX 升级后旧服务进程可能残留，需要手动重启。
 
-合并后 `SetParent` 变成同进程调用，`VideoTarget` 不再需要跨进程协商 DPI，UI 直接订阅会话的
-状态事件。视频窗口仍是**独立原生 HWND**（见 §4.3 为何不用 XAML 渲染），但它在同一个进程里。
+合并后 UI 直接订阅会话的状态事件，不再有快照同步。到 0.6.0，视频也不再是独立原生窗口，
+而是 XAML 元素（§7.1），跨进程时代留下的几何契约随之消失。
 
 取舍：失去崩溃隔离（原生解码器段错误会带走整个应用），且无法单独重启渲染器。两者均已接受。
 
@@ -146,93 +146,104 @@ PyPI 元数据实测 `license = GPL3`，版本 0.65.post1。
 | --- | --- | --- |
 | 协议覆盖 | 起点较高 | 需自行实现，但可精确控制支持范围 |
 | 与进程模型的契合 | 差：Macast/minicast 一类把"协议 + 托盘 UI + 播放"耦合在同一进程，剥离 UI 需改源码 | 好：协议层天然可放进独立 Service 进程 |
-| 许可证 | 高风险：已核实的同类实现为 GPL-3.0 | 可控：仅受 libmpv 构建方式约束 |
+| 许可证 | 高风险：已核实的同类实现为 GPL-3.0 | 可控：全部自有代码，播放走系统组件 |
 | Windows 部署 | 需携带 Python 运行时或改造为原生进程，与 MSIX 协调困难 | 单一 .NET 运行时，与 WinUI 3 同栈 |
 | 维护成本 | 上游停更 / 分叉后长期维护；跨语言调试成本高 | 全部自有代码，测试可控 |
 
 **决策**：采用方案 B。理由：无法核实候选复用项目的许可证与可剥离性，而"未验证即复用"违反
-AGENTS.md 的调研要求；已核实的同类实现为 GPL-3.0；本项目要求协议后端与 UI、播放器解耦并独立进程运行。
+AGENTS.md 的调研要求；已核实的同类实现为 GPL-3.0；本项目要求协议后端与 UI、播放器解耦。
 
 **明确不承诺**：DLNA 认证合规。设备描述不写入 `X_DLNADOC` 认证标记。
 
 ---
 
-## 4. libmpv 接入
+## 4. 播放引擎：Media Foundation
 
-### 4.1 二进制来源与许可证（实测，非推断）
+### 4.1 为什么从双 native 引擎换成系统引擎
 
-| 项 | 结论 |
+0.5.0 及以前，项目同时打包 libmpv（118 MiB）与 libvlc（108 MiB）两套 native 引擎，
+两者都画进 `VideoPresenter` 拥有的 Win32 子窗口。三个问题随版本累积而变重：
+
+| 问题 | 具体表现 |
 | --- | --- |
-| 使用中的二进制 | `libmpv-2.dll`，118 MiB，x64（PE `Machine=0x8664`） |
-| 版本 | `mpv v0.42.0-239-g6a9819831`（Scoop `mpv-dev` 包 `20261130-git-6a98198312`） |
-| 上游来源 | `zhongfly/mpv-winbuild` 的 `mpv-dev-x86_64-20261019-...7z`（第三方构建） |
-| SHA-256 | `e5812fbab5c376a7a05cd7065b9934bc92854bf8f94dadf69e6a544a8a62f7a1` |
-| 构建选项 | `mpv-configuration` 实测**不含** `-Dgpl=false` → **GPL-2.0-or-later** |
-| 本地存放 | `src/DlnRenderer.Player/native/x64/`，已被 `.gitignore` 排除，不入库 |
-| 获取方式 | `scripts/fetch-libmpv.ps1`（校验哈希 + 写 `libmpv.provenance.json`） |
+| 包体积 | MSIX 131 MB，其中 227 MB 解包后是两份解码器——而绝大多数内容只用到其中一个 |
+| 许可证 | libmpv 是 GPL 构建（§11.1），把整个项目拖进 GPL；这是引入它时才产生的约束，不是项目本意 |
+| 窗口复杂度 | 视频是一块原生子窗口，压不住 XAML 层级（§4.3），于是有了 `VideoTarget` 几何契约、置顶、`SetWindowRgn` 圆角、显示器变化监听 |
 
-头文件 `client.h` 为 ISC 许可（允许任意绑定），而 mpv core 默认仍是 GPLv2+，除非以 `-Dgpl=false`
-构建。本项目只使用头文件中的 C API 声明，因此绑定代码本身不受 GPL 传染；受约束的是链接/分发的
-native DLL。
+0.6.0 起改用 Windows 自带的 Media Foundation：`Windows.Media.Playback.MediaPlayer`
+做播放，WinUI 3 的 `MediaPlayerElement` 做呈现。视频成为 XAML 合成树里的一个普通元素。
 
-**已排除的"看似 LGPL"来源**：NuGet 包 `Endpne.LibMPV.Windows` 0.41.0 的 nuspec 声明
-`LGPL-2.1-or-later`，但下载并实测其 `build/x64/libmpv-2.dll` 的 `mpv-configuration`
-**同样不含** `-Dgpl=false`，即实际为 GPL 构建。
-**结论：不能以 NuGet 元数据判断 native 许可证，必须以构建选项为准。**
+代价写在 §9 和 [`media-matrix.md`](media-matrix.md)：格式覆盖依赖系统解码器，HEVC、AV1、
+MPEG-2、VP9、Vorbis 需要用户自行安装 Microsoft Store 的解码器扩展。这个取舍是有意的——
+用"包内自带一切"换"包小一半、许可证清爽、UI 层级问题消失"。
 
-另：Scoop `mpv` 包是**静态单文件构建**（`mpv.exe`），不含 `libmpv-2.dll`，不能用于嵌入；
-必须用 `mpv-dev` 包或自行拉取。
+### 4.2 模块结构
 
-### 4.2 播放器模块结构
-
-`src/DlnRenderer.Player`（`net10.0-windows`，不依赖 WinUI）：
+`src/DlnRenderer.Player`（`net10.0-windows10.0.26100.0`，不依赖 WinUI）：
 
 | 文件 | 职责 |
 | --- | --- |
-| `Mpv/MpvNative.cs` | 仅声明实际用到的 C API；UTF-8 参数编组；错误文本 |
-| `Mpv/MpvInteropTypes.cs` | event/property/end-file 结构体与枚举镜像 |
-| `Mpv/MpvPlayer.cs` | `IMediaPlayer` 实现：初始化、事件循环、状态机接入、命令、释放 |
-| `Mpv/MpvPlayerOptions.cs` | 窗口句柄、vo/ao 覆盖、硬解、节流间隔、日志级别 |
-| `Mpv/MpvStateMapper.cs` | 纯函数：native 信号 → 领域状态（可单测） |
-| `Mpv/PositionThrottle.cs` | 纯逻辑：进度节流（可单测） |
-| `Mpv/MpvVideoSurface.cs` | Win32 子窗口，作为 mpv 的 `wid` 输出目标 |
-| `Vlc/*` | 第二内核，见 §12 |
+| `MediaFoundationPlayer.cs` | 唯一的 `IMediaPlayer` 实现：`MediaPlayer` 生命周期、命令、状态发布 |
+| `PlayerStatusPublisher.cs` | 纯逻辑：节流、状态机跳转、去重、错误恢复（可单测） |
+| `PositionThrottle.cs` | 纯逻辑：进度节流（可单测） |
 
-接口为 Core 中的 `IMediaPlayer`，UI 与 DLNA 层只看到领域模型，不接触 native API。
+`MediaPlayerElement` 的绑定在 App 侧：`MainPage.xaml` 声明元素，
+`MainPage.xaml.cs` 的 `AttachPlayer()` 调用 `SetMediaPlayer(App.Renderer?.Player?.MediaPlayer)`。
+播放器对象归 `RendererHost` 所有，页面只是借用——页面卸载时 `SetMediaPlayer(null)`，
+不释放播放器，因为播放要继续。
 
-### 4.3 视频渲染方案对比
+### 4.3 线程模型与那个必须第一个解决的坑
 
-| 方案 | 结果 |
+`MediaPlayer` 有 **UI 线程亲和性**：事件回调、`PlaybackSession` 访问都要求在创建它的
+Dispatcher 线程上。而渲染器原先是在后台线程启动的（那是独立进程时代的遗留）。
+
+处理方式：
+
+- `RendererHost.StartCoreAsync` 由 `App.xaml.cs` 在 UI 线程发起，`await` 全程
+  `ConfigureAwait(true)`，因此 `MediaPlayer` 构造在 UI 线程上。
+- 渲染器的网络与协议工作仍然在后台线程，只有播放器调用回到 UI 线程。
+- 状态发布走 `PlayerStatusPublisher`，它不关心线程；订阅方（ViewModel）自己
+  marshal 回 UI 线程。
+
+**这里踩过一个坑，值得记住**：`MainPageViewModel` 的 dispatch 委托原本写成
+`action => DispatcherQueue.GetForCurrentThread()?.TryEnqueue(...)`。这个委托在播放器线程上
+被调用，`GetForCurrentThread()` 返回 `null`，于是每一条状态更新都被静默丢弃——表现是
+投屏有声音、画面在播，但 UI 一直停在待机页。修复：在构造函数里（UI 线程）先捕获
+`DispatcherQueue`，委托只使用捕获到的那个。
+
+### 4.4 状态映射
+
+Media Foundation 没有 DLNA 需要的 `Stopped`：
+
+| DLNA 状态 | Media Foundation 表达 |
 | --- | --- |
-| libmpv render API（`render.h` + D3D11/ANGLE + `SwapChainPanel`） | 合成效果最好，但需要 Composition/交换链互操作层，代码量与失败面显著增加；首版不采用 |
-| **HWND 子窗口 + `wid`**（已采用） | 实现最小：创建 Win32 子窗口作为视频区域，mpv 直接绘制；已验证可播放、可缩放、可释放 |
-| 独立顶层窗口同步位置 | 需要自行管理激活、层级、生命周期；不比子窗口简单 |
-| 直接把顶层 WinUI HWND 交给 mpv | mpv 会占据整个窗口绘制区，与 XAML 内容冲突 |
+| `Playing` | `MediaPlaybackState.Playing` |
+| `Paused` | `MediaPlaybackState.Paused` |
+| `Buffering` | `MediaPlaybackState.Opening` |
+| `Stopped` | `MediaPlaybackState.None`（无源） |
+| 播放到结尾 | 会话停在 `Paused`，位置在末帧 |
 
-已知约束（实测）：WinUI 3 把 XAML 内容托管在 `Microsoft.UI.Content.DesktopChildSiteBridge` 子窗口中；
-视频窗口与其同级，**层级会互相覆盖**。已通过在每个尺寸/可见性变更时 `SetWindowPos(HWND_TOP)` 置顶。
-视频区域**不能被 XAML 覆盖**——这正是嵌入模式把控制面放在舞台下方、而不是叠在画面上的原因（§7.7）。
+两处因此需要显式处理，否则控制端会看到一个死掉却仍显示"暂停"的会话：
 
-### 4.4 状态同步与线程模型
+1. **`StopAsync` 清空 `Source`**。这是到达 `None` 的唯一途径；会话仍保留 URI，
+   后续 `Play` 会重新加载同一媒体。位置在清空前复位。
+2. **播放结束置 `_ended` 标志**。`MediaEnded` 之后状态解析直接返回 `Stopped`，
+   而不是去读那个仍为 `Paused` 的会话状态。`Play` 清除该标志，使重播从头开始。
 
-- mpv 事件循环跑在专用后台线程，只在该线程读取 native 事件。
-- 领域状态由 `PlaybackStateMachine` 守卫；native 信号先经 `MpvStateMapper` 映射，再 `TryTransitionTo`，
-  非法跳转被拒绝并记录。
-- 加载期间使用显式 `_loadPending` 标记：`idle-active` 在新文件加载完成前仍是旧值，
-  直接映射会把状态错误地拉回 `Stopped`（实测并修复）。
-- 进度事件按 250 ms 节流；状态/轨道/音量变化立即发布；相同状态记录去重。
-- `StatusChanged` 在 mpv 线程触发，App 通过 `DispatcherQueue.TryEnqueue` 回到 UI 线程。
-- 命令在 `Task.Run` 中执行，UI 线程不阻塞。
-- 释放：置位停止标记 → `mpv_wakeup` → 有界等待（3 s）事件线程退出 → `mpv_terminate_destroy`；
-  重复调用安全。
+`LoadAsync` 在创建源之前先发布 `Stopped → Transitioning`，与旧的 mpv 适配器同一契约：
+`SetAVTransportURI` 必须让控制端看到"正在准备"，而不是继续显示上一个媒体的状态。
 
-### 4.5 接入时发现并修复的缺陷
+### 4.5 与旧实现的行为差异
 
-1. 加载竞态：`LoadAsync` 在 mpv 尚未上报新文件前就发布了状态，`idle-active=true` 把 `Transitioning` 拉回 `Stopped`。
-2. 轨道判定：用 `vid`/`aid` 判断音视频类型不可靠——它们是选择项（默认 `auto`），纯音频文件也被判为视频；
-   改为解析 `track-list` 并忽略 `albumart`。
-3. 替换播放：旧文件结束事件会清掉"加载中"标记，使新媒体卡在 `Stopped`；已区分替换与真实结束/错误。
-4. 层级：WinUI 内容桥接窗口会盖住视频子窗口；已在尺寸/可见性变化时重新置顶。
+| 项 | 旧（libmpv / libvlc） | 新（Media Foundation） |
+| --- | --- | --- |
+| 视频呈现 | 原生子窗口 + 几何契约 | XAML `MediaPlayerElement`，跟随布局 |
+| 全屏 | 服务端独立窗口覆盖显示器 | UI 窗口全屏，画面在同一 XAML 树里 |
+| 硬件解码 | `hwdec=auto-safe`，可查实际方式 | 系统默认，`HardwareDecoding` 设置映射到 `MediaPlayer` 的解码偏好 |
+| 格式覆盖 | FFmpeg，几乎全部 | 系统解码器，见 §9 |
+| 字幕 | libass，ASS/SSA 完整 | 系统字幕渲染，ASS/SSA 支持有限 |
+| 音频输出设备 | 可选 | 跟随系统默认 |
+| 包体积 | 131 MB | 见 §10 |
 
 ---
 
@@ -314,9 +325,9 @@ BubbleUPnP 的设备列表为空，视频 App 的「投屏」列表里也没有 
 3. **`GetProtocolInfo` 只返回通配符 `http-get:*:*:*`**
    多数控制端在投屏前用该动作协商格式，通配符会被判为「不接受任何格式」，导致
    **设备可见但无法投送**。现采用格式声明清单（含 DLNA.ORG_PN），作为嵌入资源随程序分发。
-   用 ffmpeg 自生成样片实测 libmpv 后，把清单从 392 条收紧到 277 条：移除了没有解码器的
-   格式（RealMedia、MIDI、ATRAC3、QCELP）、DRM profile、占位值和无法显示的静态图片，
-   并修正了把音频声明成 `video/*` 的错误条目。依据见 `docs/media-matrix.md`。
+   清单经过两次收缩：先从 392 条收到 277 条（移除没有解码器的格式、DRM profile、占位值、
+   静态图片，并修正把音频声明成 `video/*` 的错误条目），换引擎后再收到 32 条（§9.2）。
+   依据见 `docs/media-matrix.md`。
 
 4. **SSDP 绑定到了每个网卡的精确地址**
    原实现为每块网卡各绑一个 `地址:1900`。Windows 对同一精确地址分桶，
@@ -367,176 +378,70 @@ pwsh tools/control-point/validate-description.ps1 -Location "http://<本机LAN�
   `MembershipDelta.Compute` 并有 9 个单元测试。但没有真实拔插网线/切换 Wi-Fi 的验证记录。
 ---
 
-## 7. 投屏窗口：全屏、置顶、嵌入
+## 7. 投屏呈现：XAML 与两种显示方式
 
-### 7.1 职责归属
+### 7.1 画面就是 XAML 元素
 
-窗口状态由服务进程独占：`VideoPresenter` 拥有顶层 HWND 与其消息循环，`VideoWindowPolicy` 决定「此刻该不该显示」。
-WinUI 进程完全不参与——UI 关闭后窗口与播放继续工作，这一点由 `SessionWindowLifecycleTests` 与真实服务端到端验证覆盖。
+旧实现把视频画在一块原生 Win32 子窗口里，因此需要一整套机制去协调它与 XAML 的层级：
+`VideoPresenter` 的 STA 线程与消息循环、`VideoWindowPolicy` 的显示策略、
+`VideoTarget` 的几何契约（物理像素、相对客户区、圆角半径）、`SetWindowRgn` 圆角裁剪、
+`TopmostWindow` 置顶、`MonitorEventsListener` 显示器变化、以及"XAML 控件永远压不住子窗口"
+带来的控制条绕道方案。
 
+现在只有一行：
+
+```xml
+<MediaPlayerElement x:Name="PlayerElement"
+                    AreTransportControlsEnabled="False"
+                    Stretch="Uniform"
+                    Visibility="{x:Bind ViewModel.VideoVisibility, Mode=OneWay}" />
 ```
-mpv 状态事件 ──► VideoWindowPolicy（纯策略，可测）
-DLNA 命令 ─►             │
-                        ▼
-              VideoPresenter（自带 STA 线程）
-                 ├─ 显示器选择 FullscreenGeometry（纯几何，可测）
-                 ├─ 窗口放置 SetWindowPos
-                 └─ 置顶 TopmostWindow（唯一权威实现）
-```
 
-### 7.2 决策：mpv 不管理窗口
+它放在 `StageHost` 的 `Grid` 里，所以画面天然被舞台的圆角、边距和尺寸约束；XAML 元素之间
+的层级由合成树决定，不需要任何置顶调用；显示器切换、DPI 变化、窗口缩放由布局系统处理。
 
-`fullscreen=no`、`ontop=no`、`border=no` 在初始化时显式固定。
-若同时让 mpv 的 `fullscreen`/`ontop` 生效，两套系统会在每次尺寸变化时争夺同一窗口的几何与焦点。
-**单一权威**：窗口布局只由 `VideoPresenter` 决定，mpv 只负责在给定的 `wid` 子窗口里绘制。
+`VideoVisibility` 来自 `MainPageViewModel.ShowsVideo`（`PlaybackStatus ∈ {Playing, Paused,
+Buffering, Transitioning}` 且已有媒体），与待机页的 `StandbyVisibility` 互斥。
+待机内容是按状态显式折叠的，不是靠图层遮挡——这一点旧实现也做对了，保留。
 
-### 7.3 显示策略（`VideoWindowPolicy`）
+### 7.2 两种显示方式
 
-| 状态 | 窗口 |
-| --- | --- |
-| `SetAVTransportURI`（libmpv 以 paused 打开） | 隐藏——未按播放前不抢占屏幕 |
-| `Play` → Playing / Buffering / Transitioning | 全屏 + 置顶 |
-| 用户 `Pause`（Play 之后） | 保持全屏 + 置顶 |
-| `Seek` / 切换媒体 | 复用同一窗口，状态不变 |
-| `Stop` / 播放自然结束 / 错误 | 隐藏并退出置顶 |
+设置页的 `displayMode` 决定窗口形态，一个模式一种界面，没有叠加态：
 
-「paused」的两种含义必须区分：**预加载**（尚未 Play）与**用户暂停**。
-由 `playbackStarted` 标记区分，仅在 `Play` 置位、`Stop` 清除。
-
-### 7.4 全屏与置顶机制
-
-- **矩形**来自 `EnumDisplayMonitors` 的整块显示器，而非工作区或固定 1920x1080；
-  多显示器按窗口所在显示器选择，未拔插时保持原选择。
-- **样式**：`WS_POPUP`（无标题栏/边框/阴影）+ `WS_EX_TOOLWINDOW`（不进 Alt+Tab，
-  避免出现无法用键盘关掉的条目）。
-- **置顶**：窗口可见之后调用 `SetWindowPos(HWND_TOPMOST)` 并**回读 `WS_EX_TOPMOST` 验证**。
-  对隐藏窗口提前设置该样式会被系统丢弃，这是实现时定位到的真实缺陷。
-- **焦点**：窗口当前不是前台时带 `SWP_NOACTIVATE`，不抢用户焦点；没有任何定时器轮询置顶。
-- **显示器变化**：`MonitorEventsListener` 接收 `WM_DISPLAYCHANGE`/`WM_SETTINGCHANGE`，
-  250 ms 去抖后重算矩形。
-- **退出**：`Escape` 隐藏窗口（回到播放器外层），不影响 AVTransport 状态；
-  其余按键（Alt+Tab、Win）一律交给 `DefWindowProc`。
-- **隐藏**：先退出置顶再 `SW_HIDE` 并缩到 1x1。非前台进程调用 `ShowWindow(SW_HIDE)`
-  可能只改内部标志而不清屏，缩窗能保证从屏幕上消失。
-- **显示**：顶层与 mpv 子窗口必须一起恢复。`Hide` 隐藏的是子窗口（真正承载画面），
-  因此 `ShowFullscreen` 先 `ShowWindow(child, SW_SHOW)` 再放置顶层，
-  且幂等快速路径必须同时校验「顶层可见 && 子窗口可见 && 矩形正确」。
-  只检查顶层时，Stop 之后再投屏会出现「有声音、无画面」——这是实际发生过的回归。
-- **验证口径**：判断「是否有画面」不能只看顶层窗口的 `IsWindowVisible`，
-  必须检查 mpv 子窗口的可见性与尺寸。
-
-### 7.5 DPI
-
-应用清单声明 `PerMonitorV2`。这是必需的而非可选：进程未声明 DPI 感知时，
-2560x1440@150% 的显示器只会报告 1707x960，全屏窗口便只覆盖屏幕 2/3。
-运行时调用无效——.NET 启动阶段已经创建过窗口，Windows 会拒绝之后的感知级别变更。
-
-### 7.6 播放器侧的配套修复
-
-1. 加载入口显式经过 `Stopped -> Transitioning`，并从 `Error` 恢复（状态机唯一合法出口）。
-2. `loadfile` 之后强制发布一次状态：重播同一媒体时状态对象与上次完全相同，去重会吞掉 Transitioning 边沿。
-3. 按 libmpv 的 playlist entry 编号丢弃过期 end-file：Stop 与新加载交错时，旧文件的结束事件不得改写新文件的状态。
-4. `FILE_LOADED` 是「该文件现已加载」的权威事件，同时清除 `loadPending`。
-5. 重载带 3 次有界重试，失败时抛出明确错误（`Play` 不得在无法播放时返回成功）。
-6. 服务把 mpv 日志转发到服务日志：被拒绝的文件从此有可诊断的原因。
-
-上述改动均有回归测试；`SessionWindowLifecycleTests` 专门覆盖快速 Play/Stop/重播序列。
-
-### 7.7 显示方式：全屏 / UI 窗口
-
-用户在设置页可选两种呈现方式，保存在 `settings.json` 的 `displayMode`：
-
-| 值 | 行为 |
-| --- | --- |
-| `Fullscreen`（默认） | 无边框全屏覆盖一块显示器，置顶。界面关到托盘后继续播出。 |
-| `Embedded` | 画面接管**窗口内容区**（导航栏右侧、标题栏下方）的舞台，控制由舞台下方的常驻控制坞提供。 |
-
-**契约**：页面构造 `VideoTarget` `{mode, hostWindow, x, y, w, h, enabled, cornerRadius}` 并直接交给
-会话对象（同进程，不再经过 IPC）。坐标是**物理像素、相对主窗口客户区**。只有页面知道自己的 DPI、
-布局和标题栏高度，所以坐标换算在页面侧完成。
-
-字段语义（尤其 `enabled` 与"没有 host"的区别）见 `VideoTarget` 的注释。
-
-**矩形来源**：取**舞台自身的 bounds**（`TransformToVisual(null)`）——它天然排除标题栏、导航栏、
-状态栏和控制坞，布局怎么变都不用页面去理解窗口结构。标题栏与导航栏仍然可用，所以投屏途中
-还能切到设置页。
-
-**实现**：`VideoPresenter.ApplyEmbedded` 用 `SetStyle(WS_CHILD)` + `SetParent(host)` 把视频窗口
-变成主窗口的子窗口，再 `SetWindowPos` 到上报的矩形。
-
-- mpv 的 `wid` 是**视频窗口的子窗口**，因此重挂父窗口时它自动跟随：不重启播放器、不重建 `wid`。
-- 子窗口天然被父窗口裁剪、随父窗口最小化、随父窗口销毁——这正是「嵌入」该有的行为，
-  而不是把一个置顶窗口摆在主窗口上面。
-- **圆角**：`VideoTarget.CornerRadius`（物理像素）由 UI 算出（8 DIP × 缩放），
-  服务端用 `SetWindowRgn` 裁自己的窗口——窗口圆角会连带裁掉里面的 mpv 子窗口，所以画面本身
-  就是圆角。方形画面塞在圆角布局里像在窗口上开了个洞。
-- 进入嵌入前先 `TopmostWindow.Leave`：窗口是子窗口之后置顶 Z 序调用已无意义，
-  残留的 `WS_EX_TOPMOST` 会让它在下次脱离时又盖住所有窗口（真实缺陷，已有测试覆盖）。
-
-#### 为什么控件不能浮在画面上
-
-Win32 的绘制顺序是确定的：**子窗口永远画在父窗口的 XAML 内容之上**，且不参与 XAML 的合成树。
-因此「XAML 控件浮在视频上」在嵌入模式里无法实现。
-
-结论是**嵌入模式没有全屏**。早期版本为了给全屏一个控制面，额外做了 `TransportOverlayWindow`
-（独立无边框顶层窗口，锚定舞台底边，2.5 秒无鼠标自动隐藏）。它解决了「控件看不见」，
-却带来一整套需要长期维护的代价：窗口置顶与 Z 序、托盘隐藏时同步隐藏、圆角 `SetWindowRgn`、
-`DWMWA_BORDER_COLOR` 关边框、`AppWindow.Changed` 重新定位、Esc 与按钮与 4 秒宽限三条退出路径、
-`DidPresenterChange` 回同步——而它复制的正是服务端全屏窗口已经做过的事。
-
-现在显示模式直接决定形态，一个模式一种界面，没有叠加态：
-
-| `DisplayMode` | 画面 | 控制面 |
+| 值 | 画面 | 控制面 |
 | --- | --- | --- |
-| `Embedded`（窗口 UI） | 舞台内的原生子窗口 | 舞台下方常驻的控制坞 |
-| `Fullscreen`（全屏） | 服务端独立窗口覆盖一台显示器 | 无 |
+| `Embedded`（默认，窗口 UI） | 舞台内的 `MediaPlayerElement` | 舞台下方的常驻控制坞 |
+| `Fullscreen`（全屏） | 同一元素，窗口进入全屏 | 无控件，屏幕上只有画面 |
 
-全屏模式由 `VideoPresenter.ApplyFullscreen` 自己完成：`WS_POPUP` 无边框、覆盖显示器矩形、
-置顶并校验置顶是否真的生效。它不依赖 UI 是否运行，这也是它作为默认模式的原因。
+旧实现里 `Fullscreen` 是"服务端独立窗口覆盖显示器"，因为原生子窗口没法塞进 XAML 全屏。
+现在两种模式共用同一棵 XAML 树，只是窗口状态不同——`AppWindowPresenterKind.FullScreen`。
 
-#### 离开播放页 = 暂停呈现，不是换地方播
+### 7.3 为什么删除的东西比新增的多
 
-`VideoTarget.Enabled=false` 表示「UI 现在没有地方画」。挂起在**导航事件**里发出
-（`MainWindow.OnNavigationSelectionChanged`），不是等页面 `Unloaded`——那样才不依赖框架的
-卸载/加载顺序，服务端一定在新页面出现之前收到。
-
-| 情况 | 结果 |
+| 已删除 | 原因 |
 | --- | --- |
-| `Enabled=false`（用户在设置页） | 隐藏画面，投屏继续，音频不断 |
-| `Embedded` 但没有可用矩形 | 隐藏，等待 UI 补齐 |
-| `Fullscreen` 且没有 host | 全屏浮层（服务独立运行时的唯一选择） |
+| `VideoPresenter`（1179 行） | 没有原生窗口要管了 |
+| `VideoWindowPolicy` | 显示策略退化为一个布尔可见性 |
+| `VideoTarget` 几何契约 | 布局系统知道元素该在哪 |
+| `MonitorInterop` / `MonitorEventsListener` | 不再需要枚举显示器、监听 `WM_DISPLAYCHANGE` |
+| `FullscreenGeometry` | 全屏矩形由窗口管理器计算 |
+| `TopmostWindow` | 没有需要置顶的窗口 |
+| `TransportOverlayWindow` | 已在 0.5.0 删除（见下） |
 
-**嵌入式模式永不回退全屏**。早期版本让"没有 host/没有矩形"退回全屏，想着"总比什么都没有好"，
-结果一次页面导航、一次尚未布局的启动都变成了"画面突然铺满整屏"——比短暂没画面更吓人。
+`TransportOverlayWindow` 值得留一句：它曾是"嵌入模式想要全屏控制条"的产物——一个独立无边框
+顶层窗口锚定在舞台底边，2.5 秒无鼠标自动隐藏。它解决了控件可见性，却带来置顶与 Z 序、托盘
+隐藏时同步隐藏、圆角裁剪、`AppWindow.Changed` 重新定位、三条退出路径。它在 0.5.0 就被删掉了，
+因为"显示模式直接决定形态"比"叠加态 + 悬浮条"简单得多。这条判断在换引擎后依然成立。
 
-#### 全屏
+### 7.4 全屏
 
-嵌入模式**没有全屏**。用户要全屏时改 `DisplayMode` 为 `Fullscreen`，画面交给服务端的独立窗口
-覆盖一台显示器，UI 窗口退到后面。这条路径不需要 UI 参与，也不需要任何额外控件。
+`Fullscreen` 模式把 UI 窗口置为全屏，画面元素随布局铺满，控制坞不再显示。播放继续、
+DLNA 状态不变、托盘菜单可用。`Esc` 退出全屏回到窗口。
 
-由此消失的复杂度：不再有 `MainWindow.SetFullScreen`、`AppWindowPresenterKind.FullScreen` 切换、
-标题栏/导航栏的折叠还原、`Esc` 快捷键、`DidPresenterChange` 回同步，也没有「投屏结束 4 秒后
-自动退出全屏」的宽限期——那套宽限原本只是为了让悬浮条不在换集时闪掉。
+旧实现里全屏窗口归服务进程所有，UI 关到托盘后仍覆盖屏幕；现在全屏是窗口的一个状态，
+窗口隐藏到托盘时画面也一起隐藏，音频继续。这是行为差异，记录在此以免被当成回归。
 
-嵌入模式下 `VideoPresenter` 不再把 `Esc` 当成"关掉画面"：画面是应用窗口的一部分，
-背着会话把它撤掉，下一条状态事件又会让它回来——用户看到的是闪一下。
-
-#### 失败方向
-
-`Embedded` 拿不到矩形时**隐藏**，等 UI 补齐（见上）。`SetParent` 被系统拒绝时退回全屏：
-那时窗口根本进不了主窗口，只有两个选择——全屏或者什么都不显示，而"拒绝"通常意味着
-host 窗口有问题，让用户看见画面并去排查比黑屏好。
-
-#### 生命周期
-
-- 离开播放页时上报 `Enabled=false` 的目标，服务端**隐藏画面并保留会话**（不脱离、不换地方播）。
-  挂起由 `MainWindow` 的导航事件发出，页面自己的 `Unloaded` 还会再发一次；两次内容一致，
-  重复发送无害，但只有导航事件那一次是权威的——它不依赖框架的卸载/加载顺序。
-- 退出时先销毁会话再关窗口：子窗口会随父窗口销毁，留着一个指向已销毁 HWND 的
-  播放器会把画面画进不存在的窗口。
-- 服务启动时先按设置里的模式初始化，host 与矩形等 UI 上报后补齐。
-
-### 7.8 托盘图标与托盘菜单
+### 7.5 托盘图标与托盘菜单
 
 **Windows App SDK 没有托盘 API。** `TrayIcon` 这个类型在 WinUI 3 里不存在，因此托盘必然要靠
 `Shell_NotifyIcon` 完成。这不是可以绕开的实现选择，而是平台现状。
@@ -563,6 +468,7 @@ host 窗口有问题，让用户看见画面并去排查比黑屏好。
 - 图标从磁盘加载（`AppContext.BaseDirectory/Assets/AppIcon.ico`），不走 `ms-appx:`：打包后的
   安装目录就是基目录，`.ico` 也正是因此才被作为 content 复制到输出。
 - 单击与双击都打开主窗口；退出应用走菜单项，它会先释放渲染器再退进程。
+- 菜单里的状态行读取 `RendererSession.CachedStatus`，与 UI 显示同一个状态源。
 
 #### 版本兼容是硬约束
 
@@ -637,9 +543,9 @@ SCPD 中只有 `LastChange` 标记 `sendEvents="yes"`，其余变量保持 `no`�
 
 1. **`<m:Name>` 构建失败**：`XName` 不允许本地名含冒号，事件体构建抛异常导致所有通知丢失。
    改为用事件命名空间 + 本地名创建元素。
-2. **并发命令乱序**：`MpvPlayer` 每个命令各自 `Task.Run`，同一属性的并发写入可能后发先至。
+2. **并发命令乱序**：旧引擎每个命令各自 `Task.Run`，同一属性的并发写入可能后发先至。
    改为取号排队，使「最后调用者胜出」成立。
-3. **`SetVolume` 返回时值尚不可读**：libmpv 异步应用属性并回传事件；现在等待值可观测后再返回，
+3. **`SetVolume` 返回时值尚不可读**：旧引擎异步应用属性并回传事件；现在等待值可观测后再返回，
    使「设置后立即读取」成立。
 4. **`DesiredMute` 接受了 `yes`/`no`**：UPnP 布尔只允许 `0/1`、`false/true`，
    宽松解析会发明客户端没发过的值。
@@ -657,57 +563,78 @@ SCPD 中只有 `LastChange` 标记 `sendEvents="yes"`，其余变量保持 `no`�
 
 ## 9. 媒体能力边界
 
-协议层原来照抄 392 条 `SinkProtocolInfo`，等于向控制端承诺「这些都能投」。用 ffmpeg 自生成样片逐个实测 libmpv，把承诺改成了事实。
+协议层原来照抄 392 条 `SinkProtocolInfo`，等于向控制端承诺「这些都能投」。现在清单只声明
+**实测能播**的格式，依据是 [`media-matrix.md`](media-matrix.md) 里逐条的真实播放结果。
 
 ### 9.1 测量方式
 
 - 样片：`tools/media-compat/make-fixtures.ps1` 生成 22 个（含 2 个负样本），不入库。
-- 播放：`MediaCompatibilityTests` 通过 libmpv 真实加载、播放并观察位置推进；
-  `invalid-*` / `unsupported-*` 必须失败，其余必须播放——失败即测试红，不会静默写进文档。
-- 渲染：`tools/media-compat/measure-media.ps1` 跑测试并生成 `docs/media-matrix.md`。
+- 播放：`tools/media-compat/MfProbe` 把每个样片放进**独立进程**交给
+  `Windows.Media.Playback.MediaPlayer`，位置时钟推进才算可播。
+  一个进程测多个文件会把前一个文件的解码器算到后一个头上——这是实测踩到的坑。
+- 生成：`tools/media-compat/measure-media.ps1` 跑完全部样片并生成 `docs/media-matrix.md`。
+- 依赖判定：读进程模块，按 DLL 路径区分 `@system`（随 Windows）与 `@store`（可选扩展）。
+  这是证据，不是从编码名推断"这个编码通常需要哪个扩展"。
 
-### 9.2 声明的收缩（392 → 277）
+### 9.2 声明的收缩（392 → 277 → 32）
+
+第一次收缩（392 → 277）发生在 libmpv 时代：
 
 | 移除类别 | 依据 |
 | --- | --- |
-| 无解码器格式（RealMedia、MIDI、ATRAC3、QCELP） | MIDI 用手工 SMF 实测 `unrecognized file format`；其余 libavcodec 无解码器 |
+| 无解码器格式（RealMedia、MIDI、ATRAC3、QCELP） | MIDI 用手工 SMF 实测 `unrecognized file format`；其余无解码器 |
 | DRM profile（`WMDRM_*`） | 渲染器没有解密能力，声明即虚假承诺 |
 | 占位值（`video/unknown` 等） | 从别的设备抄来的条目 |
-| 静态图片（`image/*` 60 余条） | 无幻灯片功能，mpv 显示一帧即结束，看起来像投屏失败 |
+| 静态图片（`image/*` 60 余条） | 无幻灯片功能，显示一帧即结束，看起来像投屏失败 |
 | 音频写成 `video/*`（`video/mp3` 等） | 声明本身错误，控制端会按错误 MIME 投送 |
 
-`SinkProtocolInfoTests` 把这些类别钉住：下次从别的设备抄清单时，回流会让测试失败。
+第二次收缩（277 → 32）发生在换引擎后：
+
+| 移除类别 | 例子 | 依据 |
+| --- | --- | --- |
+| Media Foundation 完全不支持的容器 | `video/x-flv`、`video/swf` | 实测 `SourceNotSupported`，装扩展也无法播放 |
+| 依赖 Store 扩展的编码 | `audio/ogg`、`audio/opus`、`audio/vorbis`、`audio/x-ms-wma`、`video/x-ms-wmv`、`video/x-msvideo` | 声明它们等于承诺一台干净机器做不到的事 |
+
+保留 32 条：MP4/M4V/MOV/MKV/MPEG/MP2T 容器、MP3/MP4 音频/M4A/AAC/ADTS/FLAC/WAV/L16，
+以及 12 个常用 `DLNA.ORG_PN` profile。
+
+**HEVC、AV1、VP9、MPEG-2 的编码本身没有单独声明。** 它们的容器在清单里，控制端按容器投送，
+能否解码取决于目标机器是否装了扩展。按容器声明让装了扩展的用户能用；按编码声明则会在
+干净机器上制造必败的投送。
+
+`SinkProtocolInfoTests` 把上述类别钉住：下次从别的设备抄清单时，回流会让测试失败。
 
 ### 9.3 硬件解码
 
-`MpvPlayer.CurrentHardwareDecodingMethod` 读 mpv 的 `hwdec-current`，反映**实际**解码方式：
-H.264/VP9/HEVC 10bit/AV1 → `d3d11va-copy`，VP8 → `nvdec-copy`，MPEG-2/MPEG-4 → 软件。
-显式请求不存在的 `vaapi` 时 mpv 自动回退软解并正常播放，不会让文件失败。
+`HardwareDecoding` 设置会传给播放器，但 Media Foundation **不回报实际用了哪种解码器**，
+因此没有 libmpv 时代 `hwdec-current` 那样的可查字段。这项能力是净损失，记录在此。
 
 ### 9.4 字幕与多音轨（决定延后）
 
-样片 `video-h264-dualaudio-subrip.mkv`（双音轨 + 内嵌字幕）可播，说明引擎侧无障碍；
+双音轨 + 内嵌字幕样片（`video-h264-dualaudio-subrip.mkv`）可播，说明引擎侧无障碍；
 但主流控制端只投单个媒体 URI，不会提供字幕 URI，AVTransport 1.0 也没有音轨选择动作。
 在没有控制端会发这些请求的前提下实现接口只会得到死代码，因此延后，
 重新评估条件：出现会发字幕/音轨选择请求的控制端，或 AVTransport 1.1 被广泛采用。
 
----
+字幕呈现质量是这次换引擎的已知退步：libass 对 ASS/SSA 的支持远好于系统渲染器。
+这一点没有量化测量，因此不做结论。
 
+---
 ## 10. 分发与运行形态
 
 ### 10.1 决定
 
-**只有一条渠道：用户级 MSIX。** 服务是 UI 在用户会话里拉起的后台子进程。
+**只有一条渠道：用户级 MSIX。** 渲染器是 UI 进程内的一个类库，不是后台子进程。
 
-| 渠道 | 安装方式 | 服务如何运行 |
+| 渠道 | 安装方式 | 渲染器如何运行 |
 | --- | --- | --- |
-| MSIX（用户级） | `winapp cert install`（一次性）+ `Add-AppxPackage`（当前用户，不提权） | UI 拉起；托盘「退出应用」时停；关窗后继续运行 |
+| MSIX（用户级） | `winapp cert install`（一次性）+ `Add-AppxPackage`（当前用户，不提权） | 与 UI 同进程；托盘「退出应用」时停；关窗后继续运行 |
 
 完整论证、用户可见行为、已知限制与验证记录见 [`packaging.md`](packaging.md)。
 
 **MSIX 不注册 Windows 服务。** 曾实测 `desktop7:Service`（SCM 托管，`LocalSystem`）：起停、自启、
-卸载清理都正常，但服务落在 **session 0**，没有用户桌面，libmpv 报
-`Failed to create swapchain (0x887a0022)`，投屏没有画面。"投屏出画面"是产品的核心，所以放弃；
+卸载清理都正常，但服务落在 **session 0**，没有用户桌面，播放器无法创建渲染目标，投屏没有画面。
+"投屏出画面"是产品的核心，所以放弃；
 同时 `windows.service` 需要机器级受限能力（`packagedServices` / `localSystemServices`），
 与"用户级 MSIX"互斥。`build-msix.ps1` 的解包回验会断言清单里**没有**这些声明。
 
@@ -731,16 +658,16 @@ H.264/VP9/HEVC 10bit/AV1 → `d3d11va-copy`，VP8 → `nvdec-copy`，MPEG-2/MPEG
 
 ```text
 <安装目录>\                    MSIX: %ProgramFiles%\WindowsApps\DlnRenderer_<版本>_x64__<发布者ID>\
-├── DlnRenderer.exe            WinUI 3 UI：窗口、托盘、设置页
-├── DlnRenderer.Renderer.dll    渲染器类库：SSDP、HTTP/SOAP、GENA、播放、视频窗口
-├── libmpv-2.dll               只有服务进程加载它
-├── libvlc\win-x64\            第二播放内核（libvlc + plugins）
+├── DlnRenderer.exe            WinUI 3 UI + 渲染器宿主（单进程）
+├── DlnRenderer.Renderer.dll   SSDP、HTTP/SOAP、GENA、播放会话
+├── DlnRenderer.Player.dll     Media Foundation 适配
+├── DlnRenderer.Dlna.dll       协议实现
+├── DlnRenderer.Core.dll       领域模型、状态机、设置
 ├── Assets\                    窗口标题栏图标与托盘图标（运行时从磁盘加载）
 └── *.dll                      WinUI / Windows App SDK 依赖
 ```
 
-UI 启动时按 `ServiceClient.ResolveServicePath()` 的优先级查找服务：**先看自己所在目录**
-（安装后的布局），找不到再回退到开发布局。
+包内没有 native 媒体组件：解码由 Windows 的 Media Foundation 完成。
 
 开发运行（`winapp run`，未打包）与安装形态的差异只在这几处：
 
@@ -751,15 +678,12 @@ UI 启动时按 `ServiceClient.ResolveServicePath()` 的优先级查找服务：
 | 数据目录 | `%LOCALAPPDATA%\DlnRenderer` | 同左（实测未被虚拟化） |
 | 受限能力 | 无 | `runFullTrust` |
 
-`ServiceStatusReporter`（`StartServiceCtrlDispatcher` + `SERVICE_RUNNING` / `SERVICE_STOPPED` 回报）
-是为 SCM 托管写的；用户级路径上它检测到"不是 SCM 启动"就不介入，但对被 SCM 启动的场景
-（如用户自行 `sc create`）仍然正确，并有 `ServiceLaunchDetectorTests` 覆盖。
-`RendererLog.DataDirectory` 同理：session 0 才改用 `%ProgramData%`，用户会话走 `%LOCALAPPDATA%`。
-
+`RendererLog.DataDirectory` 固定用 `%LOCALAPPDATA%\DlnRenderer\logs`。SCM 托管的那条路径已随
+双进程架构一起删除（§12），不再有 session 0 分支。
 
 ### 10.3 端口与防火墙
 
-固定 TCP 端口 **18090**（`ServiceStartupOptions.DefaultHttpPort`）+ UDP 1900。固定端口是
+固定 TCP 端口 **18090**（`DlnaOptions.DefaultHttpPort`）+ UDP 1900。固定端口是
 防火墙规则、控制端缓存与书签能跨重启生效的前提。规则只对专用/域网络放行，公网配置文件下不开放。
 
 端口能不能被控制端看到，界面自己回答：`Core/Network/FirewallCoverage` 是纯函数（规则 × 当前网络配置
@@ -789,183 +713,131 @@ MSIX 升级没有停服钩子。单进程之后不再有"旧服务残留"问题�
 
 ## 11. 许可证与可复现发布
 
-### 11.1 F1 决策：采用 GPL-2.0-or-later，libmpv 随包分发
+### 11.1 当前状态：GPL-2.0-or-later，包内无 native 组件
 
-**结论**：项目采用 **GPL-2.0-or-later**；`libmpv-2.dll` 随 MSIX 包分发，不再"仅本机"。
+**结论**：项目代码仍采用 **GPL-2.0-or-later**，但 0.6.0 起包内不再分发任何 native 媒体组件。
 
-**两个选项与取舍**：
-
-| 路线 | 代价 | 结论 |
+| 项 | 0.5.0 | 0.6.0 |
 | --- | --- | --- |
-| **A：GPL**（选中） | 随包提供对应源码或获取方式、GPL 全文、逐项组件声明 | 义务清晰，已实测的 277 种格式能力不受损 |
-| B：LGPL | 上游不提供 Windows `-Dgpl=false` 构建，需自行交叉编译；x264/x265 消失后必须重测格式矩阵 | 代价高于收益，§11.3 记录重开条件 |
+| 包内 native 组件 | `libmpv-2.dll`（GPL-2.0-or-later）+ libvlc 全树（LGPL-2.1-or-later） | 无 |
+| 项目代码许可证 | GPL-2.0-or-later | GPL-2.0-or-later（未改） |
+| 许可证义务来源 | 随包 GPL 解码器 | 仅自有代码 |
+| 可复现的格式能力 | 20 / 22 样片 | 18 / 22（装齐扩展）；干净系统更少（§9） |
 
-**为什么不是 LGPL**（§11.3）：已用 22 个自生成样例实测 277 种格式，其中 H.264/HEVC
-编解码依赖 x264/x265（二者均为 GPL）。改用 LGPL 构建意味着这部分能力缺失，须重跑矩阵、
-重写兼容性文档，而收益只是"可闭源分发"——本项目不打算闭源。
+**为什么保留 GPL 而不是顺手改成 MIT。** 当初选 GPL 的唯一原因是 libmpv 是 GPL 构建，
+把项目拖了进来。移除它之后这个约束确实不再存在，改许可证也就在技术上可行。但那是项目
+所有者的决定，不是实现者的：它影响所有下游使用者，且不可逆。因此 `LICENSE` 与既有许可证
+声明保持原样，只删除失效的依赖条目。**如果要改，这是需要单独提出并确认的一次决策。**
 
-### 11.2 GPL 义务的落实（F3/F4）
+### 11.2 义务的落实
 
 | 义务 | 落实 |
 | --- | --- |
 | 项目自身 `LICENSE` | 根目录 `LICENSE`（GPL-2.0-or-later 全文） |
-| 逐项第三方组件声明 | `THIRD-PARTY-NOTICES.md`（36 项，含许可与依据链接） |
-| 许可证全文 | `LICENSES/`（13 份，GPL/LGPL/MIT/BSD/Apache/ISC/MPL/WTFPL/FTL/Zlib/curl） |
-| libmpv 对应源码（GPL §3） | `THIRD-PARTY-NOTICES.md` §2.1：mpv commit `6a9819831`、FFmpeg commit `b26a28e9f`、构建配方，含 3 年书面提供承诺 |
+| 逐项第三方组件声明 | `THIRD-PARTY-NOTICES.md`（托管依赖 6 项 + 系统组件） |
+| 许可证全文 | `LICENSES/`（GPL-2.0-or-later、MIT） |
 | 随包分发 | `stage-legal-files.ps1` 在 `build-msix` 时写入并纳入必需文件清单 |
+| 不再需要的 | libmpv / libvlc 的对应源码提供、构建配方说明、逐项静态链接组件清单 |
 
-**GPL 判定依据（实测）**：`tools/verify-libmpv.ps1` 读取 `mpv-configuration`，不含
-`-Dgpl=false`；二进制内含 x264/x265 构建标识 → FFmpeg 亦为 `--enable-gpl`。
+`LICENSES/` 从 13 份减到 2 份：其余文本（LGPL、BSD、Apache、ISC、MPL、WTFPL、FTL、Zlib、
+curl）只服务于已移除的 native 组件，留着会让人以为包内仍有那些组件。
 
-### 11.3 重开 LGPL 的条件与代价
+### 11.3 Media Foundation 的分发义务
 
-仅在以下情况重开：(1) 需要闭源或专有许可分发；(2) 上游开始提供经核实的 Windows
-LGPL 预编译产物。代价：自行交叉编译、保留构建脚本与源码归档、按同样的方法重测格式
-矩阵（H.264/HEVC 能力变化最大）。
+`Windows.Media.Playback.MediaPlayer`、`MediaPlayerElement` 与 Media Foundation 的解码器都是
+Windows 的组成部分，由操作系统分发。本项目不打包、不修改、不转分发它们，因此不产生随包
+分发义务。
+
+由此带来的用户可见后果，`THIRD-PARTY-NOTICES.md` §3 与 [`media-matrix.md`](media-matrix.md)
+都写明了：HEVC、AV1、MPEG-2、VP9、Vorbis 依赖用户自行安装的 Store 解码器扩展，其中 HEVC 与
+MPEG-2 是付费扩展。这是取舍的代价，不是缺陷。
 
 ### 11.4 可复现构建与产物校验（F5）
 
 - `tools/package/hash-release.ps1`：生成 `SHA256SUMS.txt`（LF、可被 `sha256sum -c` 消费）
-  与 `release-manifest.json`（版本、commit、libmpv 指纹）；`-Verify` 比对并以非零码报错。
-- `tools/package/verify-reproducible.ps1`：同状态构建两次，比较 86 个文件哈希，实测**全部
-  字节一致**。
+  与 `release-manifest.json`（版本、commit）；`-Verify` 比对并以非零码报错。
+  0.5.0 时这里还记录 `libmpvSha256`，随 native 组件一起删除。
+- `tools/package/verify-reproducible.ps1`：同状态构建两次，逐文件比较哈希。
 - 签名：当前仅 dev 证书（本机）；正式分发需 CA 证书，缺口记在 [`packaging.md`](packaging.md)。
 
-### 11.5 CI（F6）
+### 11.5 CI
 
 `.github/workflows/ci.yml` 在 windows-latest 上 restore → build → test，并把
-`stage-legal-files.ps1` 跑一遍以守住"分发包必带法律文件"的契约。CI **自己供应原生依赖**：
-`scripts/fetch-libmpv.ps1 -Download` 拉取本节锁定的那个构建（先校验 7z 归档哈希、再校验解出的
-DLL 哈希），`choco install ffmpeg` 供应窗口测试生成素材所需的重编码器——这样播放器相关集成测试
-在 CI 上是真实执行而非跳过。下载 GPL 二进制用于 CI 不属于再分发，也没有任何内容被提交。
-不涉及真实设备项，那些仍留在 [`testing.md`](testing.md) 的手工验收清单。
+`stage-legal-files.ps1` 跑一遍以守住"分发包必带法律文件"的契约。
+
+CI 不再需要供应 native 依赖——播放引擎是操作系统的一部分。唯一还需要的外部工具是
+`choco install ffmpeg`：`SessionStateLifecycleTests` 用它生成测试素材。
+
+CI 里不再有任何按测试名排除的过滤条件。0.5.0 时排除过一个"硬件解码必须被选中"的测试，
+因为它断言 libmpv 在本机选了硬件解码器；现在没有这样的断言——Media Foundation 不回报
+实际解码方式（§9.3），所以没有可断言的等价物。
 
 ### 11.6 剩余缺口（不阻塞"可分发"）
 
-1. VapourSynth / Lua / bzip2 三项未取到上游 LICENSE 文件（`THIRD-PARTY-NOTICES.md` §8）。
-2. 正式代码签名证书未获取（F5 签名部分）。
+1. 正式代码签名证书未获取（F5 签名部分）。
+2. 包体积与格式覆盖的取舍尚未在真实干净机器上验证（§9.1）。
 
 **不在此做法律结论**，必要时咨询专业意见。
 
-## 12. 双播放内核与播放界面重构
+## 12. 0.6.0 迁移记录：双 native 引擎 → Media Foundation
 
-### 12.1 G1 决策：引入 LibVLCSharp 作为第二播放内核
+### 12.1 迁移前的状态
 
-**结论**：`DlnRenderer.Player` 新增 `Vlc/VlcPlayer`（libVLC 适配器），与 `MpvPlayer` 并列实现
-`Core.Interfaces.IMediaPlayer`；用户在设置页选择内核，服务启动时实例化其一，切换需重启服务。
+0.5.0 的播放层有两套引擎（libmpv、libvlc）实现同一个 `IMediaPlayer`，由设置页切换。
+两套引擎都画进 `VideoPresenter` 拥有的原生子窗口，共享同一份窗口与全屏逻辑。
+包内因此有 227 MB 的解码器。
 
-**包选型核实（2026-10-27，nuget.org 包页 + 包内 nuspec 实测）**：
+### 12.2 迁移做了什么
 
-| 候选 | 核实结果 | 结论 |
+按依赖顺序，一次只动一层：
+
+1. **先解决线程亲和性**（§4.3）。这是整个迁移的前置条件：`MediaPlayer` 必须在 UI 线程
+   构造，而渲染器当时在后台线程启动。先改启动顺序，再换引擎，否则每一个后续问题都会被
+   线程错误掩盖。
+2. **写新引擎** `MediaFoundationPlayer`，复用已有的 `PlayerStatusPublisher`（节流、状态机
+   跳转、去重、错误恢复），不重写第二份。
+3. **删除旧引擎** `Mpv/`、`Vlc/`、`native/`，删除 `fetch-libmpv.ps1` 与 `verify-libmpv.ps1`，
+   删除 `LibVLCSharp` 与 `VideoLAN.LibVLC.Windows` 两个包引用。
+4. **删除窗口层** `VideoPresenter`、`VideoWindowPolicy`、`MonitorInterop`、
+   `MonitorEventsListener`、`FullscreenGeometry`、`TopmostWindow`、`VideoTarget`。
+   `RendererSession` 不再持有 presenter，构造参数从四个降到三个。
+5. **把画面搬进 XAML**（§7.1）。
+6. **收缩声明面**（§9.2），重新测量格式矩阵。
+
+### 12.3 迁移中暴露的四个缺陷
+
+都不是新引擎的 bug，而是旧代码里被掩盖的问题：
+
+1. **ViewModel 的 dispatch 委托在错误的线程解析**（§4.3）。旧引擎在后台线程发布状态，
+   `DispatcherQueue.GetForCurrentThread()` 同样返回 null——只是当时没人注意到 UI 不更新，
+   因为原生窗口里的画面自己在动。画面搬进 XAML 后，这个缺陷立刻变成"投屏了但界面是待机页"。
+2. **`StopAsync` 到达不了 `Stopped`**。Media Foundation 没有 Stop，暂停并回到起点不等于
+   `MediaPlaybackState.None`。修法是清空 `Source`（§4.4）。
+3. **播放结束不报 `Stopped`**。会话停在 `Paused`，控制端会一直显示暂停按钮（§4.4）。
+4. **`SessionStateLifecycleTests` 用事件等待超时**。测试进程没有消息泵，`MediaPlayer` 的
+   事件不投递。改为轮询 `PlaybackSession` 状态后，三个失败测试通过，整套测试从 77 秒
+   降到 11 秒。
+
+### 12.4 测试数量的变化
+
+从 462 例降到 360 例。减少的 102 例全部是被删除的引擎专属测试：
+
+| 删除的测试 | 数量 | 原因 |
 | --- | --- | --- |
-| **LibVLCSharp 3.10.2**（选中） | VideoLAN 官方项目（code.videolan.org/videolan/libvlcsharp）；LGPL-2.1-or-later；原生支持 net10.0，无托管依赖 | 采用；原生二进制来自官方 `VideoLAN.LibVLC.Windows 3.0.24`（同 LGPL，见 §12.4） |
-| 手写 P/Invoke 绑定（沿用 mpv 的做法） | libvlc 表面约 60+ 函数 + 回调生命周期管理，成本远高于 mpv 的 ~10 函数 | 不采用：LibVLCSharp 是官方绑定且许可证无冲突，自写只增加风险 |
-| Vlc.DotNet 等社区封装 | 维护停滞（官方迁移文档即为其停止维护的说明） | 不采用 |
+| `MpvCommandOrderingTests`、`MpvStateMapperTests`、`MpvPlayerReloadTests` | 约 30 | 测的是 libmpv 的调用顺序与信号映射 |
+| `MpvPlayerIntegrationTests`、`MediaCompatibilityTests` | 约 20 | 真机加载 libmpv 并播放 |
+| `VlcStateMapperTests`、`VlcVolumeTests` | 约 15 | 测的是 libvlc 的信号映射与那个 0–1 音量 bug |
+| `VideoPresenterTests`、`VideoWindowPolicyTests`、`FullscreenGeometryTests` | 约 35 | 测的是已删除的窗口层 |
+| `PlaybackEngineTests` | 6 | 引擎选择功能已移除 |
 
-**架构要点**：
+同时新增了 `SessionStateLifecycleTests`（7 例）覆盖会话状态契约，以及
+`SinkProtocolInfoTests` 中针对新声明面的断言。这些测试替换的是"引擎怎么实现"，
+留下的是"对外行为是什么"——后者才是换引擎时应该保住的。
 
-- `IMediaPlayer` 本就是为引擎可替换设计的，本次未改接口。会话层（`RendererSession`）从
-  `MpvPlayer` 改为依赖 `IMediaPlayer`，新增的引擎参数只用于快照展示（`PlaybackEngineInfo.Id`）。
-- 两个引擎画进**同一个** `VideoPresenter` 子 HWND：mpv 用 `wid`，libvlc 用
-  `libvlc_media_player_set_hwnd`。窗口所有权、跨进程嵌入、全屏/置顶逻辑（§7）完全复用。
-- `MpvCommandException` 的基类改为 `Core.Models.PlayerCommandException`；会话层的"seek 被拒→
-  延迟到重载后"逻辑改抓基类，对两个引擎一视同仁。`VlcCommandException` 同样继承它。
-- libvlc 没有"加载即暂停"模式：`VlcPlayer.LoadAsync` 以 `Play()+Pause()` 模拟（输入以暂停态
-  创建），`Playing` 事件回调里再按 `_desiredPause` 补一次暂停，复刻 mpv 适配器的意图记忆。
-  这与 `SetAVTransportURI 不自动播放` 的协议要求一致。
-- libvlc 事件不携带媒体标识：以 `_loadPending` 标志吞掉加载期间的旧状态事件（对应 mpv 的
-  playlist-entry-id 过滤），会话层仍有按 `MediaInfo` 比对的第二道滤网。
-- 引擎初始化失败**让启动失败**，不静默回退 mpv：用户选了 VLC 而服务悄悄跑 mpv，所有症状
-  都会指向错误的方向。失败信息在服务日志与 UI 上可见，设置页可切回。
+### 12.5 没有做的事
 
-**已知取舍**：`Play()+Pause()` 在极少数慢打开的流上可能出现一声极短的音频泄漏（mpv 因原生
-支持 open-paused 无此问题）；libvlc 3 的 `Stop()`/`EndReached` 后复用行为由适配器显式重新
-`LoadAsync` 保证，不依赖未定义行为。
-
-**端到端修复记录（`tools/control-point/renderer-check.ps1` + HTTP 媒体源实测）**：首个实现的
-真机投屏全部卡死在 TRANSITIONING，本地文件冒烟却全绿——三个叠加缺陷，恰好都被"本地路径"
-掩盖：
-
-1. `Media(LibVLC, string)` 构造函数默认 **path 语义**（`FromType.Path`），http URL 被当成本地
-   文件打开（`filesystem: cannot open file ...http:\...`）。改用 `Media(LibVLC, Uri)` 重载：
-   file 走 `new_path`、远程走 `new_location`。
-2. 打开失败的 `EncounteredError`/`EndReached` 被 `_loadPending` 当作旧媒体事件吞掉，会话永远
-   等不到状态收敛。修正：`Stop()` 在替换媒体前同步执行，加载期间的失败事件必属新媒体——
-   `EncounteredError` 一律上报；`EndReached` 清除 `_loadPending` 并发布，让重载等待能够收敛。
-3. 媒体已 `Ended` 时 `StopAsync` 不再调用 `Stop()`，也没有任何事件可把状态机带回 Stopped。
-   修正：Stop 成功后显式复位位置/轨道并强制发布（与 mpv 适配器的 Stop 语义一致）。
-
-另修一个暂停态问题：libvlc 暂停时应用 `Time` 不发 `TimeChanged`，Seek 后进度会读到旧值，
-`SeekAsync` 现在在成功后直接更新缓存并发布（与 `SetVolumeAsync` 同一"调用后即可见"契约）。
-
-服务新增 `--engine mpv|vlc` 启动参数：显式参数优先于设置文件，让内核选择可以脱离设置被
-诊断脚本与 CI 复现。
-
-### 12.2 G2 播放界面重构（舞台式布局）
-
-原布局里嵌入画面覆盖整个页面区域，待机元数据与画面争同一块地方，控制条浮在窗口底边。
-重构后：
-
-- **舞台（stage）**：主页新增 `StageHost` 圆角容器（服务状态栏与控制坞之间）。`BuildVideoTarget`
-  上报的矩形是舞台边界的物理像素——标题栏、导航栏、状态栏、控制坞在投屏时全部保持可用。
-- **控制坞（dock）**：舞台下方常驻一行典型播放控件（播放/暂停合并按钮、停止、静音、音量、
-  进度），是窗口播放唯一的控制区——画面嵌在舞台里、控制坞始终可见可点；待机时它同样是
-  唯一的控制面。（当时还额外有一个仅全屏出现的悬浮控制条，现已删除，见 §7.7。）
-- **全屏模式无控件**：`DisplayMode=Fullscreen` 时画面由服务端独立窗口覆盖显示器，UI 窗口在
-  后面，屏幕上只有画面本身。
-- **待机页**：舞台内居中展示封面/状态/标题/提示；投屏开始后原生视频窗口覆盖整个舞台，
-  XAML 待机内容按 `ShowsVideo` 显式折叠（`StandbyVisibility`），不靠图层遮挡。
-- **内核徽标**：快照 `Engine` 字段 → 主页控制坞的 "播放内核 mpv（libmpv）/ VLC（libvlc）"
-  文案；旧服务无字段时徽标隐藏。
-
-### 12.3 设置演进
-
-- `RendererSettings.PlaybackEngine`（枚举，默认 Mpv），`TryValidate` 拒绝越界值；设置页
-  "播放"卡片新增单选组，保存后提示需重启播放器（与设备名同策略）。
-- 启动时按设置创建对应引擎，失败则启动失败而不是静默回退到另一个内核。
-
-### 12.4 许可证与分发的增补
-
-- LibVLCSharp 3.10.2（LGPL-2.1-or-later）与 VideoLAN.LibVLC.Windows 3.0.24（LGPL-2.1-or-later）
-  均为 VideoLAN 官方构建；`THIRD-PARTY-NOTICES.md` §3/§4 记录版本、哈希与源码地址。
-- `VideoLAN.LibVLC.Windows` 在 AnyCPU 下默认复制 x86/x64/arm64 三套（约 450 MB）；项目只发
-  x64，已在 `DlnRenderer.Player.csproj` 用 `VlcWindowsX64Enabled` 等属性裁剪到 108 MB。
-- `build-msix.ps1` 的必需文件清单增加 `libvlc\win-x64\libvlc.dll`、
-  `libvlccore.dll` 与 `plugins\`，防止打包回归悄悄丢掉第二内核。
-- 许可证义务对比 libmpv 更轻（LGPL：提供全文 + 源码地址 + 可替换的库目录即可），`docs/licenses.md`
-  [`licenses.md`](licenses.md) §2.1 记录判定依据。
-
-### 12.5 测试
-
-- `VlcStateMapperTests`（9 例）：libvlc 信号 → 域状态映射全组合，含 Error 优先级与 End>Pause。
-- `PlaybackEngineTests`（6 例）：默认引擎、枚举校验、设置文件往返、引擎 id 往返、快照字段
-  对旧服务的兼容解析。
-- 播放器真机集成测试仍以 mpv 为准（CI 有 libmpv 供应）；libvlc 侧的真机投屏验收属
-  [`testing.md`](testing.md) 的手工清单（需真实控制端）。
-
-### 12.6 0.4.0 修复记录：libVLC 画面伪影与光标异常
-
-真机反馈的两个 libVLC 播放问题，定位与修复（`tools/control-point/renderer-check.ps1` +
-Win32 探针实测）：
-
-**画面绿色阴影**：libVLC 3 的 Direct3D11 视频输出以 flip 模型向其自建子窗口栈呈现，
-是嵌入式渲染伪影的已知来源（宿主窗口移动时的残影、未清屏的 letterbox 区域读取未初始化
-显存呈绿色、D3D11VA 表面绿色损坏）。修复：引擎锁定 `--vout=direct3d9`（VLC 自身多年
-的嵌入式呈现路径，普通 blit 呈现、正确清屏），并配对 `--avcodec-hw=dxva2`（默认 "any"
-会让 D3D11VA 解码器胜出，其表面无法喂给 D3D9 呈现，每次投放都要经历一次解码器协商绕道）。
-画质优先的播放属于 mpv 引擎；VLC 引擎定位是兼容性回退，正确性优先。
-
-**播放时光标变成 loading**：探针证实播放期视频区域的光标为共享 IDC_WAIT，且 VLC 3.0
-全源码不存在 IDC_WAIT（`events.c` 只用 arrow/空光标）、窗口无悬挂（`IsHungAppWindow`
-= False、消息延迟 0ms）——沙漏由某一线程直接 `SetCursor` 绕过窗口消息设置，任何针对
-VLC 窗口的 WM_SETCURSOR 拦截（`VlcCursorGuard`）都无法覆盖。修复分三层：
-
-1. `EnableMouseInput/EnableKeyInput = false`：渲染器的一切交互都经自己的 UI，VLC 不再
-   拿到鼠标键盘，其光标自动隐藏（空光标）不再生效；
-2. `VlcCursorGuard`：对 VLC 自建窗口子类化，`WM_SETCURSOR` 一律返回标准箭头；
-3. `VideoPresenter` 光标强制（引擎无关，兜底层）：窗口类光标 = 箭头、`WM_SETCURSOR`
-   直接以箭头应答，并且视频可见期间以 60ms 定时器把视频矩形内出现的任何非箭头光标纠正
-   回箭头。实测从投放第 0 秒起 40/40 次采样全部为 ARROW。
-
-**验证**：完整 SOAP 投屏链路（SetAVTransportURI → Play → Pause → Seek 30s 精确命中 →
-Stop）在 D3D9 路径下全部通过——同一检查在此前的 D3D11 路径上 Seek 会丢失。
+- **没有重新许可**。项目仍是 GPL-2.0-or-later。移除 libmpv 让这个约束不再必要，但改许可证
+  是项目所有者的决定，不由实现者顺手完成。`LICENSE` 与既有许可证声明保持原样，只删除失效
+  的依赖条目（§11）。
+- **没有重新设计 UI**。除了删除窗口层必须的改动（画面元素、可见性绑定），布局与交互不变。
+- **没有改 DLNA 协议**。唯一的协议面变化是 `SinkProtocolInfo` 的收缩（§9.2）。

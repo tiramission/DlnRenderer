@@ -97,7 +97,15 @@
   -->
   <ItemGroup>
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+    <!--
+      ExcludeAssets="runtime" on the ML sub-package: WindowsAppSDK 2.7 pulls in
+      Microsoft.WindowsAppSDK.ML, which drags onnxruntime.dll (22 MB) and DirectML.dll (18 MB)
+      into the package. This app uses no AI features, so those two files are 40 MB of dead weight
+      in every install. Excluding the runtime assets keeps the reference resolvable (the SDK build
+      targets still see the package) while dropping the payload.
+    -->
     <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" ExcludeAssets="runtime;native" />
     <PackageReference Include="WinUIEx" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" />

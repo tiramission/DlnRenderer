@@ -16,11 +16,9 @@
   package itself is verified differently: build-msix.ps1 unpacks it and asserts its contents, and
   hash-release.ps1 records its hash for the release.
 
-  This is the publish step of build-msix.ps1 (Service + App into one staging folder, libmpv and
-  Assets copied in, legal files staged). Keep the two in sync: a change to the packaging inputs
-  that this script does not replicate would let a non-reproducible build pass.
-
-  libmpv is copied, not rebuilt, so its hash is identical in both folders by construction.
+  This is the publish step of build-msix.ps1 (App published into one staging folder, Assets copied
+  in, legal files staged). Keep the two in sync: a change to the packaging inputs that this script
+  does not replicate would let a non-reproducible build pass.
 
   Run with pwsh 7.
 
@@ -53,14 +51,6 @@ if (-not $Second) { $Second = Join-Path $repoRoot 'artifacts\repro\B' }
 
 if ($First -eq $Second) { throw 'The two output folders must differ.' }
 
-$libmpv = Join-Path $repoRoot 'src\DlnRenderer.Player\native\x64\libmpv-2.dll'
-if (-not (Test-Path -LiteralPath $libmpv)) {
-    throw @"
-libmpv-2.dll is missing. It is not vendored (GPL-2.0-or-later, docs/licenses.md).
-Copy a verified build with scripts/fetch-libmpv.ps1 first.
-"@
-}
-
 function Get-FileMap([string]$root) {
     $map = @{}
     foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File) {
@@ -77,20 +67,13 @@ function Get-FileMap([string]$root) {
 function Invoke-Publish([string]$destination) {
     if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
 
-    $serviceProject = Join-Path $repoRoot 'src\DlnRenderer.Renderer\DlnRenderer.Renderer.csproj'
     $appProject = Join-Path $repoRoot 'src\DlnRenderer.App\DlnRenderer.csproj'
-
-    & dotnet publish $serviceProject -c $Configuration -a $Arch --self-contained false `
-        -o $destination --nologo -v q
-    if ($LASTEXITCODE -ne 0) { throw "service publish failed ($LASTEXITCODE)" }
 
     # -p:PublishTrimmed=false: the App project trims in non-Debug configurations, and trimming
     # requires a self-contained publish (NETSDK1102).
     & dotnet publish $appProject -c $Configuration -a $Arch --self-contained false `
         -p:PublishTrimmed=false -o $destination --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "app publish failed ($LASTEXITCODE)" }
-
-    Copy-Item -LiteralPath $libmpv -Destination (Join-Path $destination 'libmpv-2.dll') -Force
 
     $assetsSource = Join-Path $repoRoot 'src\DlnRenderer.App\Assets'
     $assetsTarget = Join-Path $destination 'Assets'

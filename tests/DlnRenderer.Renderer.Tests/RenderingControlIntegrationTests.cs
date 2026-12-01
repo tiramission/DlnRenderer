@@ -4,7 +4,7 @@ using DlnRenderer.Core.Models;
 using DlnRenderer.Dlna;
 using DlnRenderer.Dlna.Gena;
 using DlnRenderer.Dlna.Soap;
-using DlnRenderer.Player.Mpv;
+using DlnRenderer.Player;
 using DlnRenderer.Renderer.Hosting;
 using DlnRenderer.Tests.Support;
 
@@ -23,10 +23,10 @@ public class RenderingControlIntegrationTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
-    [MpvFact]
+    [Fact]
     public async Task SetVolume_over_soap_changes_the_real_player_volume()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         var soap = await ctx.SoapVolumeAsync(volume: 31);
 
@@ -36,10 +36,10 @@ public class RenderingControlIntegrationTests
         Assert.Equal(31, status.Volume);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task GetVolume_reports_the_player_value_after_a_direct_change()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         // Change the player behind the protocol layer's back, as another path could.
         await ctx.Player.SetVolumeAsync(73, CancellationToken.None);
@@ -49,10 +49,10 @@ public class RenderingControlIntegrationTests
         Assert.Equal("73", reported);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task SetMute_over_soap_mutes_the_real_player()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         await ctx.SoapMuteAsync(muted: true);
         Assert.True((await ctx.Player.GetStatusAsync(CancellationToken.None)).Muted);
@@ -61,10 +61,10 @@ public class RenderingControlIntegrationTests
         Assert.False((await ctx.Player.GetStatusAsync(CancellationToken.None)).Muted);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Volume_changes_reach_a_gena_subscriber()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
         await using var callback = CallbackServer.Start();
 
         var subscribe = await SubscribeAsync(ctx, callback);
@@ -85,10 +85,10 @@ public class RenderingControlIntegrationTests
         Assert.NotNull(notify.Sid);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Snapshot_volume_matches_the_player_after_a_change()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         await ctx.SoapVolumeAsync(volume: 55);
         await WaitUntil(
@@ -96,12 +96,12 @@ public class RenderingControlIntegrationTests
             "snapshot volume follows the player");
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Volume_and_mute_survive_stopping_and_switching_media()
     {
         var clip = TestMediaPath();
 
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
         await ctx.SoapVolumeAsync(volume: 27);
         await ctx.SoapMuteAsync(muted: true);
 
@@ -115,12 +115,12 @@ public class RenderingControlIntegrationTests
         Assert.True(status.Muted);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Volume_can_be_set_while_playing_and_while_stopped()
     {
         var clip = TestMediaPath();
 
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         // Stopped: no media loaded at all.
         await ctx.SoapVolumeAsync(volume: 11);
@@ -137,10 +137,10 @@ public class RenderingControlIntegrationTests
         Assert.Equal(12, (await ctx.Player.GetStatusAsync(CancellationToken.None)).Volume);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Out_of_range_volume_over_soap_faults_and_leaves_the_player_alone()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         var before = (await ctx.Player.GetStatusAsync(CancellationToken.None)).Volume;
         var response = await ctx.SoapAsync(
@@ -152,10 +152,10 @@ public class RenderingControlIntegrationTests
         Assert.Equal(before, (await ctx.Player.GetStatusAsync(CancellationToken.None)).Volume);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Soap_volume_change_reaches_a_subscriber_with_the_player_value()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
         await using var callback = CallbackServer.Start();
 
         var subscribe = await SubscribeAsync(ctx, callback);
@@ -182,10 +182,10 @@ public class RenderingControlIntegrationTests
         Assert.Equal(sequences.Distinct().Count(), sequences.Length);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Mute_change_reaches_a_subscriber()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
         await using var callback = CallbackServer.Start();
 
         await SubscribeAsync(ctx, callback);
@@ -285,17 +285,14 @@ public class RenderingControlIntegrationTests
 
     private sealed class SessionContext : IAsyncDisposable
     {
-        private readonly VideoPresenter _presenter;
-
-        private SessionContext(MpvPlayer player, VideoPresenter presenter, RendererSession session, DlnaDeviceHost host)
+        private SessionContext(MediaFoundationPlayer player, RendererSession session, DlnaDeviceHost host)
         {
             Player = player;
-            _presenter = presenter;
             Session = session;
             DeviceHost = host;
         }
 
-        public MpvPlayer Player { get; }
+        public MediaFoundationPlayer Player { get; }
 
         public RendererSession Session { get; }
 
@@ -303,28 +300,23 @@ public class RenderingControlIntegrationTests
 
         private HttpClient? _client;
 
-        public static async Task<SessionContext> CreateAsync()
+        public static SessionContext Create()
         {
-            var presenter = await VideoPresenter.StartAsync();
-            var player = new MpvPlayer(new MpvPlayerOptions
-            {
-                VideoWindowHandle = presenter.ChildHandle,
-                AudioOutput = "null",
-            });
+            var player = new MediaFoundationPlayer();
 
             var options = new DlnaOptions
             {
                 Eventing = new GenaOptions { AllowLoopbackCallbacks = true },
             };
 
-            var session = new RendererSession(player, PlaybackEngineInfo.Id(PlaybackEngine.Mpv), presenter, options, _ => { });
+            var session = new RendererSession(player, options, _ => { });
             var host = new DlnaDeviceHost(options, session, _ => { });
 
             session.RenderingEventRaised += (volume, muted) => host.Eventing.UpdateRenderingControl(volume, muted);
             session.TransportEventRaised += status => host.Eventing.UpdateAvTransport(status.State, status.ErrorMessage, status.Duration);
 
             host.Start();
-            return new SessionContext(player, presenter, session, host);
+            return new SessionContext(player, session, host);
         }
 
         public async Task<HttpResponseMessage> SoapVolumeAsync(int volume)
@@ -373,7 +365,6 @@ public class RenderingControlIntegrationTests
             await DeviceHost.DisposeAsync();
             await Session.DisposeAsync();
             await Player.DisposeAsync();
-            await _presenter.DisposeAsync();
         }
     }
 

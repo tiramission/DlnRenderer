@@ -62,8 +62,23 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
 
     /// <summary>Creates the view model over the running application.</summary>
     public MainPageViewModel()
-        : this(AppServices.Instance, dispatch: action => DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() => action()))
+        : this(AppServices.Instance, dispatch: CaptureUiDispatcher())
     {
+    }
+
+    /// <summary>
+    /// Captures this thread's dispatcher and returns a marshaller that uses it.
+    /// </summary>
+    /// <remarks>
+    /// The queue has to be captured here, on the UI thread. Asking for "the current thread's"
+    /// dispatcher inside the returned delegate resolves it on whichever thread raised the event -
+    /// the engine's - where there is none, so every status update was silently dropped and the page
+    /// kept showing the standby panel over a playing cast.
+    /// </remarks>
+    private static Action<Action> CaptureUiDispatcher()
+    {
+        var queue = DispatcherQueue.GetForCurrentThread();
+        return action => queue?.TryEnqueue(() => action());
     }
 
     /// <summary>
@@ -176,6 +191,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _showsVideo, value))
             {
                 OnPropertyChanged(nameof(StandbyVisibility));
+                OnPropertyChanged(nameof(VideoVisibility));
             }
         }
     }
@@ -207,6 +223,15 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     /// than <c>!ShowsVideo</c> would.
     /// </remarks>
     public Visibility StandbyVisibility => ShowsVideo ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>
+    /// Whether the picture element is on screen.
+    /// </summary>
+    /// <remarks>
+    /// Collapsed rather than transparent while nothing is playing: an element with no source still
+    /// paints black, and a black rectangle behind the standby panel looks like a failed cast.
+    /// </remarks>
+    public Visibility VideoVisibility => ShowsVideo ? Visibility.Visible : Visibility.Collapsed;
 
     public bool IsConnected { get => _isConnected; private set => SetProperty(ref _isConnected, value); }
 
@@ -374,7 +399,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
 
         var media = status.Media;
 
-        EngineText = $"播放内核 {PlaybackEngineInfo.DisplayName(_app.Settings.PlaybackEngine)}";
+        EngineText = "播放内核 Media Foundation";
 
         HasMedia = media is not null;
         IsPlaying = status.State == PlaybackState.Playing;

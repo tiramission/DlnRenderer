@@ -4,7 +4,7 @@ using System.Xml.Linq;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Dlna;
 using DlnRenderer.Dlna.Gena;
-using DlnRenderer.Player.Mpv;
+using DlnRenderer.Player;
 using DlnRenderer.Renderer.Hosting;
 using DlnRenderer.Tests.Support;
 
@@ -24,10 +24,10 @@ public class VolumeStateConsistencyTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
-    [MpvFact]
+    [Fact]
     public async Task Concurrent_volume_writers_leave_the_player_and_snapshot_agreeing()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         // Several control points setting volume in quick succession, as a UI slider dragged while a
         // phone sends SetVolume. Commands are issued in order and each waits until its value is
@@ -52,10 +52,10 @@ public class VolumeStateConsistencyTests
         Assert.Equal(player, ctx.Session.CachedStatus.Volume);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Unsubscribing_while_publishing_does_not_fail_the_publish()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
         await using var first = CallbackServer.Start();
         await using var second = CallbackServer.Start();
 
@@ -90,10 +90,10 @@ public class VolumeStateConsistencyTests
         Assert.Contains("49", newest.Body, StringComparison.Ordinal);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Mute_state_is_reported_identically_by_snapshot_and_soap()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
 
         await ctx.Player.SetMuteAsync(true, CancellationToken.None);
         await WaitUntil(() => ctx.Session.CachedStatus.Muted, "snapshot sees mute", ctx.LogPath);
@@ -104,10 +104,10 @@ public class VolumeStateConsistencyTests
         Assert.Equal("1", soapMute);
     }
 
-    [MpvFact]
+    [Fact]
     public async Task Shutdown_while_a_callback_is_slow_does_not_hang()
     {
-        var ctx = await SessionContext.CreateAsync();
+        var ctx = SessionContext.Create();
         await using var callback = CallbackServer.Start();
         callback.HangRequests = true;
 
@@ -121,10 +121,10 @@ public class VolumeStateConsistencyTests
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"dispose took {stopwatch.Elapsed}");
     }
 
-    [MpvFact]
+    [Fact]
     public async Task A_player_failure_does_not_leave_a_pending_event_task()
     {
-        await using var ctx = await SessionContext.CreateAsync();
+        await using var ctx = SessionContext.Create();
         await using var callback = CallbackServer.Start();
         await SubscribeAsync(ctx, callback);
 
@@ -196,13 +196,11 @@ public class VolumeStateConsistencyTests
 
     private sealed class SessionContext : IAsyncDisposable
     {
-        private readonly MpvPlayer _player;
-        private readonly VideoPresenter _presenter;
+        private readonly MediaFoundationPlayer _player;
 
-        private SessionContext(MpvPlayer player, VideoPresenter presenter, RendererSession session, DlnaDeviceHost host, string logPath)
+        private SessionContext(MediaFoundationPlayer player, RendererSession session, DlnaDeviceHost host, string logPath)
         {
             _player = player;
-            _presenter = presenter;
             Session = session;
             DeviceHost = host;
             LogPath = logPath;
@@ -214,7 +212,7 @@ public class VolumeStateConsistencyTests
         /// </summary>
         public string LogPath { get; }
 
-        public MpvPlayer Player => _player;
+        public MediaFoundationPlayer Player => _player;
 
         public RendererSession Session { get; }
 
@@ -222,14 +220,9 @@ public class VolumeStateConsistencyTests
 
         private HttpClient? _client;
 
-        public static async Task<SessionContext> CreateAsync()
+        public static SessionContext Create()
         {
-            var presenter = await VideoPresenter.StartAsync();
-            var player = new MpvPlayer(new MpvPlayerOptions
-            {
-                VideoWindowHandle = presenter.ChildHandle,
-                AudioOutput = "null",
-            });
+            var player = new MediaFoundationPlayer();
 
             var options = new DlnaOptions
             {
@@ -251,14 +244,14 @@ public class VolumeStateConsistencyTests
                 }
             }
 
-            var session = new RendererSession(player, PlaybackEngineInfo.Id(PlaybackEngine.Mpv), presenter, options, Write);
+            var session = new RendererSession(player, options, Write);
             var host = new DlnaDeviceHost(options, session, Write);
 
             session.RenderingEventRaised += (volume, muted) => host.Eventing.UpdateRenderingControl(volume, muted);
             session.TransportEventRaised += status => host.Eventing.UpdateAvTransport(status.State, status.ErrorMessage, status.Duration);
 
             host.Start();
-            return new SessionContext(player, presenter, session, host, logPath);
+            return new SessionContext(player, session, host, logPath);
         }
 
         public async Task<string> SoapGetAsync(string action, string arguments)
@@ -292,7 +285,6 @@ public class VolumeStateConsistencyTests
             await DeviceHost.DisposeAsync();
             await Session.DisposeAsync();
             await _player.DisposeAsync();
-            await _presenter.DisposeAsync();
         }
     }
 }

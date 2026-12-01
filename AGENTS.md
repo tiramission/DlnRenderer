@@ -16,27 +16,27 @@
 | 语言 / 运行时 | C#，.NET 10（`global.json` 固定 SDK，允许滚动 feature band） |
 | 界面 | WinUI 3 + Windows App SDK + XAML + MVVM；不得用 WebView 充当主界面 |
 | 目标平台 | `net10.0-windows10.0.26100.0`，`TargetPlatformMinVersion` 17763；实际只发 x64 |
-| 播放引擎 | libmpv（默认）与 libVLC，二者实现同一个 `IMediaPlayer`；UI 不得直接调用 native API |
+| 播放引擎 | Media Foundation（`Windows.Media.Playback.MediaPlayer` + XAML `MediaPlayerElement`）；`IMediaPlayer` 只有一个实现 |
 | 依赖 | 版本集中在 `Directory.Packages.props`，不得浮动；新增依赖须记录用途、版本、许可证 |
 
-不得为追新引入未经验证的预览版 SDK。**不得假设某个 libmpv/libvlc NuGet 包是官方包**——
-引入前必须核实维护状态、许可证、原生二进制来源；native 许可证以构建选项为准，不看 NuGet 元数据。
+不得为追新引入未经验证的预览版 SDK。引入任何播放相关依赖前必须核实维护状态、许可证与
+原生二进制来源；native 许可证以构建选项为准，不看 NuGet 元数据。
 
 ## 2. 架构约束
 
 ```text
-DlnRenderer.App        WinUI 3 界面 + 渲染器宿主：展示、设置、托盘，持有播放器与视频窗口
-DlnRenderer.Core       领域模型、播放状态机、IMediaPlayer、VideoTarget、设置
+DlnRenderer.App        WinUI 3 界面 + 渲染器宿主：展示、设置、托盘、MediaPlayerElement
+DlnRenderer.Core       领域模型、播放状态机、IMediaPlayer、设置
 DlnRenderer.Dlna       SSDP、HTTP、SOAP、AVTransport、ConnectionManager、RenderingControl、GENA、DIDL
-DlnRenderer.Player     MpvPlayer / VlcPlayer，实现 IMediaPlayer
-DlnRenderer.Renderer    类库：播放会话、DLNA 宿主、原生视频窗口（由 App 引用，不是独立进程）
+DlnRenderer.Player     MediaFoundationPlayer，实现 IMediaPlayer
+DlnRenderer.Renderer    类库：播放会话、DLNA 宿主（由 App 引用，不是独立进程）
 ```
 
-依赖方向：`App → Core`；`Service → Core, Dlna, Player`；`Dlna → Core`；`Player → Core`。
+依赖方向：`App → Core, Renderer`；`Renderer → Core, Dlna, Player`；`Dlna → Core`；`Player → Core`。
 
-- **Core 不得反向依赖 UI、网络实现或 native 代码。**
-- 协议层不得引用原生播放器，否则无法脱离 libmpv 测试。
-- 播放器与视频窗口在界面进程内，**不另起后台服务**。关闭窗口只隐藏，托盘常驻保证播放不中断。
+- **Core 不得反向依赖 UI 或网络实现。**
+- 协议层不得引用播放器实现，否则无法脱离播放引擎测试。
+- 播放器在界面进程内，**不另起后台服务**。关闭窗口只隐藏，托盘常驻保证播放不中断。
 - 同一份 `PlaybackStatus` 同时驱动 GENA 事件与界面显示，两者不得各自维护状态。
 - 页面通过 `App.Session` 直接调用会话对象，不引入命令总线或消息层来模拟进程边界。
 
