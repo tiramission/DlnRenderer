@@ -48,8 +48,22 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
   `tools/verify-libmpv.ps1`。
 - `LibVLCSharp` 与 `VideoLAN.LibVLC.Windows` 两个包引用。
 - 设置页的「播放内核」单选组（mpv / VLC），以及 `RendererSettings.PlaybackEngine`。
+- **设置页的「硬件解码」开关。** WinRT `MediaPlayer` 没有解码方式开关，也不回报实际用了
+  哪种解码器（实测：视频相关属性只有 `IsVideoFrameServerEnabled` 与
+  `StereoscopicVideoRenderMode`）。留一个只会改变日志行的开关比没有开关更糟。
+- **设置页的「重启播放器」按钮。** 它是为「设备名需要重启才生效」而存在的，而设备名现在
+  只需重建 DLNA 宿主：播放中的媒体不中断，`description.xml` 的 `friendlyName` 立即更新，
+  URL 与端口不变。剩下的两个设置（设备名、显示方式）都能立即生效，按钮没有存在理由了。
 - `hash-release.ps1` 的 `libmpvSha256` 指纹；CI 与发布流程里的 `fetch-libmpv` 与 7z 步骤。
 - `LICENSES/` 从 13 份减到 2 份：其余文本只服务于已移除的 native 组件。
+
+### 改进
+
+- **主页顶部的状态横幅移进控制栏。** 单进程之后「已连接」是常态、用户也无事可做，不值得
+  占一整行高度。现在它是右下角一个小圆点加短语（`发现已开启 · 播放内核 Media Foundation`），
+  舞台因此明显变高。**防火墙警告仍留在顶部**：它有操作按钮、出现频率低，而且是用户自己
+  无法从播放器里看出来的那类失败。
+- 双进程时代的 `ServiceBuildMismatch`（UI 与服务版本不一致）随单进程一起删除。
 
 ### 修复
 

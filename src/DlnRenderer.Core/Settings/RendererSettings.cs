@@ -27,9 +27,6 @@ public sealed record RendererSettings
     /// <summary>Closing the window hides it to the tray instead of exiting the UI.</summary>
     public bool CloseToTray { get; init; } = true;
 
-    /// <summary>Passed to libmpv as <c>hwdec=auto-safe</c>; disabling forces software decoding.</summary>
-    public bool HardwareDecoding { get; init; } = true;
-
     /// <summary>
     /// Where a cast is shown.
     /// </summary>

@@ -44,7 +44,15 @@ public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
     /// <summary>1 while a background reload-and-seek is in flight; guards against a pile-up.</summary>
     private int _backgroundSeekRunning;
 
-    /// <summary>Where video may be presented; replaced by the UI over IPC.</summary>
+    /// <summary>
+    /// The device's stable UDN, so a rebuilt DLNA host advertises the same identity.
+    /// </summary>
+    /// <remarks>
+    /// Rebuilding the host to change the friendly name must not change the UUID: control points cache
+    /// devices by UDN, and a new one would appear as a second device rather than a renamed one.
+    /// </remarks>
+    public Guid DeviceUuid => _options.Uuid;
+
     public RendererSession(IMediaPlayer player, DlnaOptions options, Action<string> log)
     {
         _player = player;

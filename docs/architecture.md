@@ -239,7 +239,7 @@ Media Foundation 没有 DLNA 需要的 `Stopped`：
 | --- | --- | --- |
 | 视频呈现 | 原生子窗口 + 几何契约 | XAML `MediaPlayerElement`，跟随布局 |
 | 全屏 | 服务端独立窗口覆盖显示器 | 暂缓提供（见 §7.4） |
-| 硬件解码 | `hwdec=auto-safe`，可查实际方式 | 系统默认，`HardwareDecoding` 设置映射到 `MediaPlayer` 的解码偏好 |
+| 硬件解码 | `hwdec=auto-safe`，可查实际方式 | 无开关：WinRT `MediaPlayer` 不暴露解码方式，设置项已移除（§9.3） |
 | 格式覆盖 | FFmpeg，几乎全部 | 系统解码器，见 §9 |
 | 字幕 | libass，ASS/SSA 完整 | 系统字幕渲染，ASS/SSA 支持有限 |
 | 音频输出设备 | 可选 | 跟随系统默认 |
@@ -631,10 +631,23 @@ SCPD 中只有 `LastChange` 标记 `sendEvents="yes"`，其余变量保持 `no`�
 
 `SinkProtocolInfoTests` 把上述类别钉住：下次从别的设备抄清单时，回流会让测试失败。
 
-### 9.3 硬件解码
+### 9.3 硬件解码：没有开关了
 
-`HardwareDecoding` 设置会传给播放器，但 Media Foundation **不回报实际用了哪种解码器**，
-因此没有 libmpv 时代 `hwdec-current` 那样的可查字段。这项能力是净损失，记录在此。
+0.5.0 的设置页有「硬件解码」开关，映射到 libmpv 的 `hwdec=auto-safe`，并且能读回
+`hwdec-current` 确认实际用了什么。换成 Media Foundation 后这两件事都做不到了：
+
+| 能力 | libmpv | Media Foundation |
+| --- | --- | --- |
+| 请求软/硬解 | `hwdec=auto-safe` / `no` | 无 API |
+| 查询实际解码方式 | `hwdec-current` | 无 API |
+
+实测确认：WinRT `MediaPlayer` 上与视频相关的属性只有 `IsVideoFrameServerEnabled` 与
+`StereoscopicVideoRenderMode`，都不控制解码。Media Foundation 自己决定解码器集合。
+
+因此**设置项被删除，而不是留着一个无效开关**。一个只会改变日志行的开关比没有开关更糟：
+用户会以为关掉它解决了花屏，实际上什么都没变。
+
+代价是真实的：驱动导致花屏时，用户没有软件解码的回退手段。这一点记录在此，不掩饰。
 
 ### 9.4 字幕与多音轨（决定延后）
 

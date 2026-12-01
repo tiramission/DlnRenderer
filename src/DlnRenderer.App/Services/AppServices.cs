@@ -32,7 +32,7 @@ internal sealed class AppServices : IAppContext
 
     public void ReloadSettings() => App.ReloadSettings();
 
-    public Task<bool> RestartRendererAsync() => App.RestartRendererAsync();
+    public Task<bool> RenameDeviceAsync(string name) => App.RenameDeviceAsync(name);
 
     public Task ExitApplicationAsync() => App.ExitApplicationAsync();
 

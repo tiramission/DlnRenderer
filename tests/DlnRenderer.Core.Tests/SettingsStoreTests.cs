@@ -39,7 +39,6 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.Equal(RendererSettings.DefaultDeviceName, settings.DeviceName);
         Assert.True(settings.CloseToTray);
-        Assert.True(settings.HardwareDecoding);
         Assert.False(settings.StartWithWindows);
     }
 
@@ -52,7 +51,6 @@ public sealed class SettingsStoreTests : IDisposable
             DeviceName = "客厅",
             StartWithWindows = true,
             CloseToTray = false,
-            HardwareDecoding = false,
         };
 
         var saved = store.Save(expected);

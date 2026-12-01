@@ -155,12 +155,43 @@ public partial class App : Application
     public static void ReloadSettings() => Settings = SettingsStore.Load();
 
     /// <summary>
+    /// Re-advertises the device under a new name without restarting the player.
+    /// </summary>
+    /// <remarks>
+    /// The friendly name is baked into the DLNA advertisement, so changing it means rebuilding the
+    /// DLNA host - but not the player or the session. A cast that is running keeps running.
+    /// <para>
+    /// This replaced the "restart player" button. The name was the only setting that needed a
+    /// restart at all, and it needed a much smaller one than the whole renderer.
+    /// </para>
+    /// </remarks>
+    /// <returns>True when the new name is being advertised.</returns>
+    public static async Task<bool> RenameDeviceAsync(string name)
+    {
+        if (Renderer is not { } renderer)
+        {
+            return false;
+        }
+
+        try
+        {
+            await renderer.RenameDeviceAsync(name).ConfigureAwait(true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsLog.Write($"device rename failed: {ex}");
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Disposes the renderer and starts a fresh one from the saved settings.
     /// </summary>
     /// <remarks>
-    /// For the settings that only a new engine can pick up - device name, playback kernel, hardware
-    /// decoding. The window and tray stay up: this restarts playback and discovery, not the app.
-    /// A cast that was playing is lost, which is the same outcome the old service restart had.
+    /// Kept as the fallback when an in-place change cannot be made: disposing and rebuilding the
+    /// renderer always applies every setting, at the cost of dropping a cast that was playing.
+    /// The window and tray stay up either way.
     /// </remarks>
     /// <returns>True when the renderer came back up.</returns>
     public static async Task<bool> RestartRendererAsync()

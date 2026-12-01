@@ -46,7 +46,6 @@ public sealed partial class SettingsPage : Page
         ViewModel.DeviceName = DeviceNameBox.Text;
     }
 
-    private async void OnRestartClick(object sender, RoutedEventArgs e) => await ViewModel.RestartServiceAsync();
 
     private async void OnExitClick(object sender, RoutedEventArgs e) => await ViewModel.ExitAsync();
 

@@ -462,7 +462,7 @@ winapp ui click <图标 slug> -a explorer --right    # 右键菜单
 | 启动不崩、窗口可见 | 通过 | `winapp run` 报 PID；主窗口标题 `DlnRenderer`，响应正常 |
 | 主界面显示渲染器状态 | 通过 | UIA 读到 `渲染器：已连接 · 局域网发现已开启（DlnRenderer-Test）` |
 | 设置改名并保存 | 通过 | `settings.json` 写入 `deviceName: "DlnRenderer-Test"` |
-| 重启服务后新名生效 | 通过 | 服务日志 `settings: device name 'DlnRenderer-Test', hwdec=True`；新进程 PID |
+| 改名后立即生效 | 通过 | 日志 `device renamed to '书房播放器'`；`description.xml` 的 `friendlyName` 立即改变；**播放未中断**（`GetPositionInfo` 位置继续推进） |
 | 服务读设置、命令行优先 | 通过 | C5 端到端脚本 + §1.4 的 `ApplySettings` 优先级测试 |
 | 关闭窗口到托盘 | 通过 | 点关闭后：窗口隐藏、UI 进程仍在、服务进程仍在 |
 | 托盘图标存在 | 通过 | UIA 找到 `Button "DlnRenderer — 待机"`（位于隐藏图标区） |

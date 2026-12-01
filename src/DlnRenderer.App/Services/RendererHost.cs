@@ -91,8 +91,7 @@ public sealed class RendererHost : IAsyncDisposable
         var build = typeof(RendererHost).Assembly.GetName().Version?.ToString(3) ?? "unknown";
         _log($"renderer starting (pid {Environment.ProcessId}, build {build}, udn uuid:{uuid:D})");
         _log($"state directory {RendererPaths.DataDirectory}");
-        _log($"settings: device name '{settings.DeviceName}', hwdec={settings.HardwareDecoding}, " +
-             $"display={settings.DisplayMode}");
+        _log($"settings: device name '{settings.DeviceName}', display={settings.DisplayMode}");
 
         _player = CreatePlayer();
 
@@ -149,6 +148,49 @@ public sealed class RendererHost : IAsyncDisposable
             eventing.UpdateAvTransport(status.State, status.ErrorMessage, status.Duration);
         session.RenderingEventRaised += (volume, muted) => eventing.UpdateRenderingControl(volume, muted);
         session.MediaReplaced += eventing.NoteMediaChanged;
+    }
+
+    /// <summary>
+    /// Re-advertises the device under a new name without touching the player.
+    /// </summary>
+    /// <remarks>
+    /// The friendly name is baked into the DLNA options, so changing it means rebuilding the host -
+    /// but not the player or the session. Rebuilding only the host keeps a cast running: the session
+    /// is what owns playback state, and the new host is wired to the same session object.
+    /// <para>
+    /// This is why the settings page no longer needs a "restart player" button. The name is the only
+    /// setting that needs a restart at all, and it needs a much smaller one than the whole renderer.
+    /// </para>
+    /// </remarks>
+    public async Task RenameDeviceAsync(string name)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_session is null)
+        {
+            throw new InvalidOperationException("渲染器尚未启动。");
+        }
+
+        var previous = _host;
+        _host = null;
+        await DisposeOneAsync(previous).ConfigureAwait(false);
+
+        var options = new DlnaOptions
+        {
+            FriendlyName = name,
+            Uuid = _session.DeviceUuid,
+            HttpPort = DefaultHttpPort,
+        };
+
+        var host = new DlnaDeviceHost(options, _session, _log);
+        ConnectEventing(_session, host);
+        host.Start();
+
+        _host = host;
+        _session.DiscoveryActive = host.SsdpActive;
+        _session.ControlUrl = host.ControlUrl;
+
+        _log($"device renamed to '{name}'; description {host.DescriptionUrl}");
     }
 
     /// <summary>

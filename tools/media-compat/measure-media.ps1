@@ -207,7 +207,7 @@ foreach ($row in ($fixtures | Where-Object { $_.File -like 'audio-*' -or $_.File
 [void]$sb.AppendLine('- 只测了本机。"干净 Windows" 一栏是从解码器 DLL 来源推出来的结论，**没有在真正未装扩展的机器上跑过**。')
 [void]$sb.AppendLine('- 只测 2.5 秒自生成样片，验证的是"能不能解码与推进"，不是长片、码率上限或 seek 精度。')
 [void]$sb.AppendLine('- 内嵌字幕与双音轨样片可以播放，但渲染器尚未暴露字幕/音轨选择（见 docs/architecture.md §9.4）。ASS/SSA 复杂字幕的呈现质量未测。')
-[void]$sb.AppendLine('- 硬件解码方式不可查：`HardwareDecoding` 设置会传给播放器，但系统不回报实际用了哪种解码器。')
+[void]$sb.AppendLine('- 硬件解码不可控也不可查：WinRT `MediaPlayer` 没有解码方式开关，也不回报实际用了哪种解码器。')
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $OutputPath) | Out-Null
 Set-Content -Path $OutputPath -Value $sb.ToString() -Encoding utf8

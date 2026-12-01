@@ -138,7 +138,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource RowTitleStyle}" Text="设备名称" />
-                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="最多 64 个字符。保存后需重启播放器才会广播新名称。" />
+                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="最多 64 个字符。保存后立即以新名称广播，正在播放的媒体不受影响。" />
                             </StackPanel>
                             <TextBox
                                 x:Name="DeviceNameBox"
@@ -210,7 +210,7 @@
                     <StackPanel>
                         <StackPanel Padding="20,18,20,12" Spacing="3">
                             <TextBlock Style="{StaticResource CardTitleStyle}" Text="投屏显示" />
-                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="保存后立即生效，不需要重启播放器。" />
+                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="保存后立即生效。" />
                         </StackPanel>
                         <Border Style="{StaticResource DividerStyle}" />
 
@@ -247,38 +247,6 @@
                                     IsEnabled="False"
                                     ToolTipService.ToolTip="尚未实现，将在后续版本提供" />
                             </StackPanel>
-                        </Grid>
-                    </StackPanel>
-                </Border>
-
-                <!--  Playback  -->
-                <Border Style="{StaticResource SettingsCardStyle}">
-                    <StackPanel>
-                        <StackPanel Padding="20,18,20,12" Spacing="3">
-                            <TextBlock Style="{StaticResource CardTitleStyle}" Text="播放" />
-                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="切换后需要重启播放器。" />
-                        </StackPanel>
-                        <Border Style="{StaticResource DividerStyle}" />
-
-                        <Border Style="{StaticResource DividerStyle}" />
-
-                        <Grid Padding="20,16" ColumnSpacing="32">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="260" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Style="{StaticResource RowTitleStyle}" Text="硬件解码" />
-                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="交给 GPU 解码以降低 CPU 占用。个别驱动上出现花屏或黑屏时，可关闭并重启服务。" />
-                            </StackPanel>
-                            <ToggleSwitch
-                                Grid.Column="1"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                AutomationProperties.Name="硬件解码"
-                                IsOn="{x:Bind ViewModel.HardwareDecoding, Mode=TwoWay}"
-                                OffContent="软件解码"
-                                OnContent="自动" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -367,7 +335,6 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <TextBlock
@@ -377,12 +344,6 @@
 
                 <Button
                     Grid.Column="1"
-                    AutomationProperties.Name="重启播放器"
-                    Click="OnRestartClick"
-                    Content="重启播放器" />
-
-                <Button
-                    Grid.Column="2"
                     AutomationProperties.Name="保存设置"
                     Click="OnSaveClick"
                     IsEnabled="{x:Bind ViewModel.CanSave, Mode=OneWay}"

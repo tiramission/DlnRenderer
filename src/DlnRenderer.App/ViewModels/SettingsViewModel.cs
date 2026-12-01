@@ -23,7 +23,6 @@ public sealed class SettingsViewModel : ObservableObject
     private string _deviceName;
     private bool _startWithWindows;
     private bool _closeToTray;
-    private bool _hardwareDecoding;
     private DisplayMode _displayMode;
     private string _statusText = string.Empty;
     private bool _hasStatus;
@@ -55,7 +54,6 @@ public sealed class SettingsViewModel : ObservableObject
         _deviceName = settings.DeviceName;
         _startWithWindows = settings.StartWithWindows;
         _closeToTray = settings.CloseToTray;
-        _hardwareDecoding = settings.HardwareDecoding;
         // A settings file written by 0.5.0 can say Fullscreen. Fullscreen is not implemented in
         // this version and the option is disabled, so showing it as selected would claim a state
         // the player is not in. The value on disk is left alone: it is not this page's to rewrite,
@@ -95,18 +93,6 @@ public sealed class SettingsViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _closeToTray, value))
-            {
-                NotifyDirty();
-            }
-        }
-    }
-
-    public bool HardwareDecoding
-    {
-        get => _hardwareDecoding;
-        set
-        {
-            if (SetProperty(ref _hardwareDecoding, value))
             {
                 NotifyDirty();
             }
@@ -173,7 +159,6 @@ public sealed class SettingsViewModel : ObservableObject
             return !string.Equals((DeviceName ?? string.Empty).Trim(), saved.DeviceName, StringComparison.Ordinal)
                 || StartWithWindows != saved.StartWithWindows
                 || CloseToTray != saved.CloseToTray
-                || HardwareDecoding != saved.HardwareDecoding
                 || DisplayMode != Normalise(saved.DisplayMode);
         }
     }
@@ -337,7 +322,6 @@ public sealed class SettingsViewModel : ObservableObject
                 DeviceName = DeviceName,
                 StartWithWindows = StartWithWindows,
                 CloseToTray = CloseToTray,
-                HardwareDecoding = HardwareDecoding,
                 DisplayMode = DisplayMode,
 
             }.Normalize();
@@ -366,13 +350,18 @@ public sealed class SettingsViewModel : ObservableObject
             _app.ReloadSettings();
             DeviceName = settings.DeviceName;
 
-            // The display mode is a window concern rather than a player one, so it is applied live
-            // instead of waiting for a service restart. Without a reserved rectangle the service
-            // stays fullscreen until the player page reports one.
-            await ApplyDisplayModeAsync(settings.DisplayMode);
+            // Both settings apply live. The device name needs the DLNA host rebuilt - the name is
+            // baked into the advertisement - but not the player: a cast that is running keeps
+            // running, because the session that owns playback is left alone.
+            var renamed = await _app.RenameDeviceAsync(settings.DeviceName).ConfigureAwait(true);
+            await ApplyDisplayModeAsync(settings.DisplayMode).ConfigureAwait(true);
 
             NotifyDirty();
-            Show("已保存。设备名称、播放内核与硬件解码在重启服务后生效，显示方式已立即生效。", isError: false);
+            Show(
+                renamed
+                    ? "已保存，立即生效。"
+                    : "设置已保存，但设备名称未能更新。请查看诊断日志。",
+                isError: !renamed);
         }
         finally
         {
@@ -421,37 +410,6 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(FirewallDetailText));
         OnPropertyChanged(nameof(CanRefreshFirewall));
         OnPropertyChanged(nameof(CanAllowDiscovery));
-    }
-
-    /// <summary>
-    /// Restarts the renderer so saved settings that are read at startup take effect.
-    /// </summary>
-    /// <remarks>
-    /// Settings that only a fresh engine can apply - device name, playback kernel, hardware decoding -
-    /// used to need a separate service process restarted. Both halves are in this process now, so
-    /// the renderer is disposed and started again in place; the window and the tray stay up.
-    /// </remarks>
-    public async Task RestartServiceAsync()
-    {
-        if (Busy)
-        {
-            return;
-        }
-
-        Busy = true;
-        try
-        {
-            Show("正在重启播放器…", isError: false);
-
-            var restarted = await _app.RestartRendererAsync().ConfigureAwait(true);
-            Show(
-                restarted ? "播放器已重启，新设置已生效。" : "播放器未能重启，请查看诊断日志。",
-                isError: !restarted);
-        }
-        finally
-        {
-            Busy = false;
-        }
     }
 
     /// <summary>Stops the service and exits the UI.</summary>

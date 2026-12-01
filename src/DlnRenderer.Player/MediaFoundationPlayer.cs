@@ -53,6 +53,13 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
     /// <summary>Position the medium had before Stop, so a later Play can report it.</summary>
     private TimeSpan _position;
 
+    /// <remarks>
+    /// There is no hardware-decoding switch. The WinRT <c>MediaPlayer</c> surface exposes none -
+    /// <c>IsVideoFrameServerEnabled</c> and <c>StereoscopicVideoRenderMode</c> are the only
+    /// video-related properties, and neither controls decoding. Media Foundation picks the decoder
+    /// set itself, which is why the settings page no longer offers a toggle: it could only ever
+    /// change a log line.
+    /// </remarks>
     public MediaFoundationPlayer()
     {
         _publisher = new PlayerStatusPublisher(TimeSpan.FromMilliseconds(250));
@@ -69,6 +76,7 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
             // of controls over the same media.
             CommandManager = { IsEnabled = false },
         };
+
 
         _player.MediaOpened += OnMediaOpened;
         _player.MediaFailed += OnMediaFailed;

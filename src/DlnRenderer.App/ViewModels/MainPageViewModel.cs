@@ -56,7 +56,6 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     private bool _showsVideo;
     private bool _isStillImage;
     private bool _isConnected;
-    private bool _serviceBuildMismatch;
     private ImageSource? _coverImage;
     private Uri? _coverUri;
 
@@ -124,7 +123,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             // The renderer is still starting, or failed to. The page shows that instead of binding
             // to nothing; Attach runs again once it exists.
             IsConnected = false;
-            ServiceText = "渲染器：正在启动…";
+            ServiceText = "正在启动…";
             return;
         }
 
@@ -365,39 +364,34 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     private void ApplyConnection(bool connected)
     {
         IsConnected = connected;
-        ServiceBuildMismatch = false;
-        ServiceText = connected ? "渲染器：已连接" : "渲染器：未连接";
-        OnPropertyChanged(nameof(ServiceSeverity));
+        ServiceText = connected ? "已就绪" : "未就绪";
+        OnPropertyChanged(nameof(ServiceDotBrush));
         NotifyFirewallChanged();
     }
 
     /// <summary>
-    /// True when the service reports a build other than the UI's, or a build old enough not to
-    /// report one at all.
+    /// Colour of the status dot beside the transport controls.
     /// </summary>
     /// <remarks>
-    /// The two are separate executables, and a stale service silently ignores message fields it does
-    /// not know: a fixed bug then looks unfixed, or behaves differently from what the code says.
-    /// Saying so beats leaving the user to debug a build mismatch as if it were a defect.
+    /// The dot replaced a full-width InfoBar. In a single-process application "connected" is the
+    /// normal state and nothing the user can act on, so it does not deserve a row of its own - but
+    /// "not ready" still has to be visible at a glance, which is what the colour carries.
     /// </remarks>
-    public bool ServiceBuildMismatch { get => _serviceBuildMismatch; private set => SetProperty(ref _serviceBuildMismatch, value); }
-
-    /// <summary>Disconnected, or talking to a different build, is a warning rather than neutral information.</summary>
-    public InfoBarSeverity ServiceSeverity => IsConnected && !_serviceBuildMismatch
-        ? InfoBarSeverity.Informational
-        : InfoBarSeverity.Warning;
+    public Brush ServiceDotBrush => IsConnected
+        ? (Brush)Application.Current.Resources["SystemFillColorSuccessBrush"]
+        : (Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
 
     private void ApplyStatus(PlaybackStatus status)
     {
         IsConnected = true;
         NotifyFirewallChanged();
 
-        var deviceName = _app.Settings.DeviceName;
-        ServiceText = _app.DiscoveryActive
-            ? $"渲染器：已连接 · 局域网发现已开启（{deviceName}）"
-            : $"渲染器：已连接 · 发现未开启（{deviceName}）";
+        // Short enough to sit in a corner. The device name used to be repeated here, which was
+        // the one part of the banner a user could actually see change - and it is already the
+        // device name in the discovery list, so it said nothing new.
+        ServiceText = _app.DiscoveryActive ? "发现已开启" : "发现未开启";
 
-        OnPropertyChanged(nameof(ServiceSeverity));
+        OnPropertyChanged(nameof(ServiceDotBrush));
 
         var media = status.Media;
 
@@ -432,7 +426,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             MediaKind.Video => "视频 · 画面显示在渲染器窗口中",
             MediaKind.Audio => "音频",
             _ => _app.DiscoveryActive
-                ? $"等待投屏 · 设备名 {deviceName}"
+                ? $"等待投屏 · 设备名 {_app.Settings.DeviceName}"
                 : "等待 DLNA 控制端推送媒体",
         };
 
@@ -526,8 +520,8 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     public void ReportStartupFailure(string message)
     {
         IsConnected = false;
-        ServiceText = "渲染器：启动失败";
-        OnPropertyChanged(nameof(ServiceSeverity));
+        ServiceText = "启动失败";
+        OnPropertyChanged(nameof(ServiceDotBrush));
         ReportError($"渲染器启动失败：{message}");
     }
 

@@ -43,10 +43,10 @@ public interface IAppContext
     void ReloadSettings();
 
     /// <summary>
-    /// Disposes the renderer and starts a fresh one from the saved settings.
+    /// Re-advertises the device under a new name, keeping playback and the session alive.
     /// </summary>
-    /// <returns>True when it came back up.</returns>
-    Task<bool> RestartRendererAsync();
+    /// <returns>True when the new name is being advertised.</returns>
+    Task<bool> RenameDeviceAsync(string name);
 
     /// <summary>Stops the renderer and exits the application.</summary>
     Task ExitApplicationAsync();

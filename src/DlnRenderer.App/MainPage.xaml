@@ -16,29 +16,23 @@
         </Grid.RowDefinitions>
 
         <!--
-            Service status: playback and discovery live in the background process. The second bar is
-            the one thing that makes discovery fail while everything else looks healthy - a firewall
-            with no inbound rule still answers on the local pipe.
+            The only thing that belongs above the picture: a warning that discovery is blocked.
+            It has an action, it is rare, and it is the one failure a user cannot diagnose from
+            the player - so it keeps its own row. Everything else moved into the dock below.
         -->
-        <StackPanel Grid.Row="0" Spacing="8">
-            <InfoBar
-                IsClosable="False"
-                IsOpen="True"
-                Message="{x:Bind ViewModel.ServiceText, Mode=OneWay}"
-                Severity="{x:Bind ViewModel.ServiceSeverity, Mode=OneWay}" />
-            <InfoBar
-                IsClosable="False"
-                IsOpen="{x:Bind ViewModel.ShowsFirewallWarning, Mode=OneWay}"
-                Message="{x:Bind ViewModel.FirewallWarningText, Mode=OneWay}"
-                Severity="Warning">
-                <InfoBar.ActionButton>
-                    <Button
-                        AutomationProperties.Name="打开设置放行防火墙"
-                        Click="OnOpenSettingsClick"
-                        Content="去设置" />
-                </InfoBar.ActionButton>
-            </InfoBar>
-        </StackPanel>
+        <InfoBar
+            Grid.Row="0"
+            IsClosable="False"
+            IsOpen="{x:Bind ViewModel.ShowsFirewallWarning, Mode=OneWay}"
+            Message="{x:Bind ViewModel.FirewallWarningText, Mode=OneWay}"
+            Severity="Warning">
+            <InfoBar.ActionButton>
+                <Button
+                    AutomationProperties.Name="打开设置放行防火墙"
+                    Click="OnOpenSettingsClick"
+                    Content="去设置" />
+            </InfoBar.ActionButton>
+        </InfoBar>
 
         <!--
             The stage: where the picture goes.
@@ -198,12 +192,33 @@
                         ValueChanged="OnVolumeSliderChanged" />
                 </StackPanel>
 
+                <!--
+                    Renderer status, inline with the transport controls. It used to be an InfoBar at
+                    the top of the page, which cost a full row of height to say "connected" - a
+                    state that is normal in a single-process app and that nothing here can be done
+                    about. A dot and a short phrase carry the same information in the corner where
+                    the kernel badge already lives.
+                -->
                 <StackPanel
                     Grid.Column="1"
                     HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
                     Orientation="Horizontal"
                     Spacing="8">
-                    <!--  Which kernel the service actually started with; hidden when it predates the field.  -->
+                    <FontIcon
+                        FontSize="10"
+                        Foreground="{x:Bind ViewModel.ServiceDotBrush, Mode=OneWay}"
+                        Glyph="&#xEA3A;" />
+                    <TextBlock
+                        AutomationProperties.Name="渲染器状态"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind ViewModel.ServiceText, Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="·" />
                     <TextBlock
                         VerticalAlignment="Center"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
