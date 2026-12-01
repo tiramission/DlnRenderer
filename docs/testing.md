@@ -618,7 +618,7 @@ pwsh tools/package/verify-service.ps1              # 体检
 
 | 缺陷 | 现象 | 根因 | 修复 |
 | --- | --- | --- | --- |
-| **主界面打不开、没有托盘图标** | UI 每次启动即退出，事件日志 `.NET Runtime 1026`：`COMException 0x80040154 REGDB_E_CLASSNOTREG`，堆栈在 `DeploymentManagerAutoInitializer` | 清单漏了 `PackageDependency`：打包后的进程拿不到 Windows App Runtime 框架包，首次 WinRT 激活失败 | 清单加 `Microsoft.WindowsAppRuntime.2 ≥ 2.5.1.0`；`build-msix.ps1` 与 `verify-service.ps1` 都断言它 |
+| **主界面打不开、没有托盘图标** | UI 每次启动即退出，事件日志 `.NET Runtime 1026`：`COMException 0x80040154 REGDB_E_CLASSNOTREG`，堆栈在 `DeploymentManagerAutoInitializer` | 清单漏了 `PackageDependency`：打包后的进程拿不到 Windows App Runtime 框架包，首次 WinRT 激活失败 | 清单加 `Microsoft.WindowsAppRuntime.2 ≥ 2.7.0.0`；`build-msix.ps1` 与 `verify-service.ps1` 都断言它 |
 | **投屏没有窗口** | 控制链路全通，但 `mpv fatal: Failed to create swapchain (0x887a0022)` → `no audio or video data played` | 服务由 SCM 托管，跑在 **session 0**，没有桌面，GPU 交换链建不出来 | 放弃 `windows.service`，改用户级包，服务在用户会话里运行 |
 | 开机启动在打包形态下会失效 | （设计层面）HKCU Run 指向 `WindowsApps\<版本>\` 路径，每次升级都变 | 该路径随版本变化且用户不可列出 | `StartupRegistration` 按是否有包标识分流：打包用 `StartupTask` API，未打包仍用 HKCU Run |
 | 同版本号重装被拒 | `Add-AppxPackage` → `0x80073CFB` | 同标识不同内容 | 开发期先 `Remove-AppxPackage`；发布必须递增版本 |

@@ -135,18 +135,7 @@ public partial class App : Application
     }
 
     private static void OnSnapshotChanged(object? sender, RendererSnapshot snapshot)
-        => DispatcherQueue.TryEnqueue(() => Tray?.SetState("DlnRenderer", Describe(snapshot.Playback)));
-
-    private static string Describe(PlaybackStatus status) => status.State switch
-    {
-        PlaybackState.Playing when status.Media is not null => $"播放中 · {status.Media.Title ?? "未命名媒体"}",
-        PlaybackState.Playing => "播放中",
-        PlaybackState.Paused => "已暂停",
-        PlaybackState.Buffering => "缓冲中",
-        PlaybackState.Transitioning => "正在加载",
-        PlaybackState.Error => "播放错误",
-        _ => status.Media is null ? "待机" : "已停止",
-    };
+        => DispatcherQueue.TryEnqueue(() => Tray?.SetPlaybackState(snapshot.Playback));
 
     private static string? GetOptionValue(string[] commandLine, string name)
     {

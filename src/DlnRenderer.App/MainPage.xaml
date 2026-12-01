@@ -42,9 +42,13 @@
 
         <!--
             The stage: the service embeds the picture into exactly this border (the page reports its
-            rectangle in physical pixels over IPC). While a video cast is on screen the native video
-            window sits above everything in here, so the standby panel below is only ever seen
-            before the first frame, after a stop, and while audio plays.
+            rectangle in physical pixels over IPC).
+
+            While a picture is on screen the standby panel is collapsed rather than merely covered.
+            Covering is not enough: the video is a native child window that sits *beside* the XAML
+            content, so whether the panel shows through depends on which the compositor draws last -
+            and in embedded mode it does show through, as a title and file name floating over the
+            photo. Hiding it is the only thing that behaves the same in both modes.
         -->
         <Border
             x:Name="StageHost"
@@ -62,7 +66,8 @@
                     MaxWidth="640"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Spacing="10">
+                    Spacing="10"
+                    Visibility="{x:Bind ViewModel.StandbyVisibility, Mode=OneWay}">
                     <Border
                         Width="136"
                         Height="136"
@@ -117,7 +122,7 @@
             commands; this row is the keyboard-accessible, always-visible counterpart.
         -->
         <StackPanel Grid.Row="2" Spacing="12">
-            <Grid ColumnSpacing="12">
+            <Grid ColumnSpacing="12" Visibility="{x:Bind ViewModel.TimelineVisibility, Mode=OneWay}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -190,14 +195,6 @@
                     HorizontalAlignment="Right"
                     Orientation="Horizontal"
                     Spacing="8">
-                    <Button
-                        x:Name="FullScreenButton"
-                        AutomationProperties.Name="全屏"
-                        Click="OnFullScreenClick"
-                        ToolTipService.ToolTip="全屏 / 退出全屏">
-                        <FontIcon x:Name="FullScreenIcon" FontSize="14" Glyph="&#xE740;" />
-                    </Button>
-
                     <!--  Which kernel the service actually started with; hidden when it predates the field.  -->
                     <TextBlock
                         VerticalAlignment="Center"

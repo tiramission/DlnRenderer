@@ -112,7 +112,7 @@ SCM 托管的服务运行在 **session 0**，那里没有用户桌面，GPU 交�
   **检测与脚本生成已用真实策略、真实 cmdlet（`-WhatIf`）验证；真实 UAC 添加未在本机跑过。**
 - **同版本号重装会被拒绝**（`0x80073CFB`）。开发期重打包需先 `Remove-AppxPackage` 再安装；
   发布时必须递增版本号。
-- **依赖的 Windows App Runtime 必须已安装。** 清单声明了对 `Microsoft.WindowsAppRuntime.2 ≥ 2.5.1`
+- **依赖的 Windows App Runtime 必须已安装。** 清单声明了对 `Microsoft.WindowsAppRuntime.2 ≥ 2.7.0`
   的框架依赖；缺失时 `Add-AppxPackage` 会失败而不是装完再崩。干净机器上的行为**未验证**。
 - **服务不再开机即起**，只在用户登录后（启用开机启动时）或手动打开 UI 后可用。
 - **UI 与后台服务必须同版本，升级后要重启服务。** 两者是独立可执行文件：旧服务会静默忽略它不

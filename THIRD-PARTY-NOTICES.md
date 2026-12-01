@@ -162,8 +162,9 @@ LibVLCSharp 为 LGPL-2.1-or-later（见 §4），其条款以 §4 的义务说�
 
 | 组件 | 版本 | 许可证 |
 | --- | --- | --- |
-| Microsoft.WindowsAppSDK | 2.5.1 | MIT |
+| Microsoft.WindowsAppSDK | 2.7.0 | MIT |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT |
+| WinUIEx | 2.9.3 | MIT |
 | LibVLCSharp | 3.10.2 | LGPL-2.1-or-later（§4） |
 | Microsoft.Windows.SDK.NET.Ref / CsWinRT 等 Windows SDK 投影 | 随 TFM | MIT |
 | .NET 运行时 | 由用户机器提供（框架依赖发布） | MIT |

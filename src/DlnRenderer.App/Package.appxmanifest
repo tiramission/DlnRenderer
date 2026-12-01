@@ -39,12 +39,17 @@
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26226.0" />
     <!--
       Framework dependency on the Windows App Runtime the app was built against
-      (Directory.Packages.props: Microsoft.WindowsAppSDK 2.5.1). Without it the packaged process
+      (Directory.Packages.props: Microsoft.WindowsAppSDK 2.7.0). Without it the packaged process
       does not get the framework package in its package graph, so the first WinRT activation (the
       SDK's auto-initializer) throws REGDB_E_CLASSNOTREG (0x80040154) and the UI exits before any
       window or tray icon exists.
+
+      MinVersion tracks the SDK, not the oldest runtime that happens to work: the SDK 2.7.0
+      assemblies bind to the 2.7.0 framework package, and declaring a lower floor would let the
+      package install on a machine where it then fails at startup instead of failing at install
+      with a clear "needs Windows App Runtime" message.
     -->
-    <PackageDependency Name="Microsoft.WindowsAppRuntime.2" MinVersion="2.5.1.0"
+    <PackageDependency Name="Microsoft.WindowsAppRuntime.2" MinVersion="2.7.0.0"
       Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
   </Dependencies>
 

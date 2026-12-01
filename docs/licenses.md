@@ -12,10 +12,11 @@
 | 组件 | 版本 | 许可证 | 用途 | 备注 |
 | --- | --- | --- | --- | --- |
 | .NET SDK / Runtime | 10.0.402 / 10.0.13 | MIT | 运行时与构建 | 框架依赖发布，运行时由用户机器提供 |
-| Microsoft.WindowsAppSDK | 2.5.1 | MIT | WinUI 3 / 窗口 / 打包 | nuspec 内含 `license.txt` |
+| Microsoft.WindowsAppSDK | 2.7.0 | MIT | WinUI 3 / 窗口 / 打包 | nuspec 内含 `license.txt` |
 | Microsoft.Windows.SDK.BuildTools | 10.0.28000.2705 | Microsoft Windows SDK 许可条款 | 构建工具 | **非** OSI 开源；仅构建期使用，不随包分发 |
 | Microsoft.Windows.SDK.BuildTools.WinApp | 0.7.1 | Microsoft 许可条款 | `dotnet run` 包身份支持 | 仅开发期 |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | MVVM（`ObservableObject`） | App |
+| WinUIEx | 2.9.3 | MIT | 托盘图标与托盘菜单 | App；WinUI 无托盘 API，该库提供 `TrayIcon`，`ContextMenu` 事件接收 WinUI `Flyout`，由库负责在正确层级呈现 |
 | LibVLCSharp | 3.10.2 | **LGPL-2.1-or-later** | 第二播放内核（libvlc）的 .NET 绑定 | Player；官方 VideoLAN 项目维护，net10.0 原生支持，2026-10-27 核对 |
 | Microsoft.NET.Test.Sdk | 17.14.1 | MIT | 测试宿主 | 测试项目 |
 | xunit | 2.9.3 | Apache-2.0 | 单元/集成测试 | 测试项目 |

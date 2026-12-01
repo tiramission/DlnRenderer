@@ -5,6 +5,7 @@ using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Network;
 using DlnRenderer.Services;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -49,6 +50,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     private bool _hasMedia;
     private bool _isPlaying;
     private bool _showsVideo;
+    private bool _isStillImage;
     private bool _isConnected;
     private bool _serviceBuildMismatch;
     private ImageSource? _coverImage;
@@ -113,7 +115,45 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     /// deliberately independent of the display mode: the mode decides where the picture goes, this
     /// decides whether there is one.
     /// </remarks>
-    public bool ShowsVideo { get => _showsVideo; private set => SetProperty(ref _showsVideo, value); }
+    public bool ShowsVideo
+    {
+        get => _showsVideo;
+        private set
+        {
+            if (SetProperty(ref _showsVideo, value))
+            {
+                OnPropertyChanged(nameof(StandbyVisibility));
+            }
+        }
+    }
+
+    /// <summary>
+    /// True when the cast medium is a still image, so the transport timeline is meaningless.
+    /// </summary>
+    public bool IsStillImage
+    {
+        get => _isStillImage;
+        private set
+        {
+            if (SetProperty(ref _isStillImage, value))
+            {
+                OnPropertyChanged(nameof(TimelineVisibility));
+            }
+        }
+    }
+
+    /// <summary>Whether the position slider and the elapsed/total labels belong on screen.</summary>
+    public Visibility TimelineVisibility => IsStillImage ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>
+    /// Whether the standby panel (cover, title, file name) should be visible.
+    /// </summary>
+    /// <remarks>
+    /// The inverse of <see cref="ShowsVideo"/>, but kept as its own property: it is bound to a
+    /// different element, and a name that says what the element does reads better at the XAML side
+    /// than <c>!ShowsVideo</c> would.
+    /// </remarks>
+    public Visibility StandbyVisibility => ShowsVideo ? Visibility.Collapsed : Visibility.Visible;
 
     public bool IsConnected { get => _isConnected; private set => SetProperty(ref _isConnected, value); }
 
@@ -364,11 +404,11 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         HasMedia = media is not null;
         IsPlaying = status.State == PlaybackState.Playing;
 
-        // Mirrors VideoWindowPolicy on the service side: the picture is on screen from the moment a
-        // video starts until Stop or an error. The page uses it to decide whether the floating
-        // transport bar belongs over the window.
-        ShowsVideo = status.MediaKind == MediaKind.Video
-            && status.State is not (PlaybackState.Stopped or PlaybackState.Error);
+        // The same verdict the service uses to show its presentation window: a picture is on screen
+        // from the moment a video starts until Stop or an error. The page needs it for two things -
+        // the floating transport bar, and hiding its own standby panel, which is not reliably
+        // covered by the picture in embedded mode.
+        ShowsVideo = PicturePresentation.IsPictureOnScreen(status);
 
         (StatusText, StatusGlyph) = status.State switch
         {
@@ -396,6 +436,11 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         };
 
         UpdateCover(media?.CoverUri);
+
+        // A still image arrives as a one-frame video with a synthetic duration (mpv says ten
+        // seconds for a JPEG), so a progress bar over it would describe a timeline that does not
+        // exist and cannot be scrubbed meaningfully.
+        IsStillImage = PicturePresentation.IsStillImage(media);
 
         PositionText = Format(status.Position);
         DurationText = status.Duration is { } duration ? Format(duration) : "00:00";

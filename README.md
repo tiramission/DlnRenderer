@@ -15,7 +15,7 @@
 
 ### 界面（`DlnRenderer.App`）
 
-- WinUI 3 原生窗口（Windows App SDK 2.5.1 / .NET 10），Mica 背景与自绘标题栏
+- WinUI 3 原生窗口（Windows App SDK 2.7.0 / .NET 10），Mica 背景与自绘标题栏
 - 显示服务连接状态、当前媒体、播放进度与错误提示
 - 播放 / 暂停 / 停止、进度拖动、音量滑块、静音开关
 - 关闭窗口不影响后台播放；重新打开会复用已有服务进程；服务断开后自动重连
@@ -81,7 +81,7 @@ Add-AppxPackage -Path .\DlnRenderer-<版本>-win-x64.msix
 > 正式 CA 签名仍是遗留项，见 [docs/packaging.md](docs/packaging.md) §5。
 
 前置条件：Windows 10 1809+ / Windows 11（x64）、.NET 10 桌面运行时；MSIX 还需
-Windows App Runtime 2.5.1+（清单已声明，缺失时安装器会直接报错而不是装完再崩）。
+Windows App Runtime 2.7.0+（清单已声明，缺失时安装器会直接报错而不是装完再崩）。
 
 ### 自行打包
 
@@ -125,7 +125,7 @@ pwsh tools/package/build-msix.ps1   # → dist/msix/DlnRenderer-x64.msix
 - .NET SDK 10.0.4xx（`global.json` 固定 10.0.402，允许向上滚动）
 - Windows SDK 10.0.28000.0（通过 NuGet 提供，无需 Visual Studio）
 - `winapp` CLI 0.7.1
-- 可选：Windows App Runtime 2.5.1（运行时）
+- 可选：Windows App Runtime 2.7.0（运行时）
 
 ## 首次准备
 

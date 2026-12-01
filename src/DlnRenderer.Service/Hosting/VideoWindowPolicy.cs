@@ -72,8 +72,10 @@ public static class VideoWindowPolicy
             return VideoWindowMode.Hidden;
         }
 
-        // Audio-only media has no picture to present, so the screen stays with the user.
-        var video = status.MediaKind == MediaKind.Video
+        // Audio-only media has no picture to present, so the screen stays with the user. The same
+        // predicate drives the UI's standby panel, so the two processes cannot disagree about
+        // whether a picture is up.
+        var video = PicturePresentation.IsPictureOnScreen(status)
             || (status.MediaKind == MediaKind.Unknown && lastKnownVideo);
         if (!video)
         {

@@ -14,29 +14,36 @@ namespace DlnRenderer;
 /// </summary>
 /// <remarks>
 /// In "UI window" mode the page also owns the geometry contract: it tells the service that the video
-/// may cover the whole window below the title bar, in physical pixels. Only the UI knows its DPI and
-/// how much room the title bar takes, so the service never has to guess.
+/// may cover the whole stage, in physical pixels. Only the UI knows its DPI and how much room the
+/// title bar and dock take, so the service never has to guess.
 /// <para>
-/// The page cannot draw controls over that picture - a Win32 child window is always painted above
-/// its parent's XAML - so the transport bar lives in <see cref="TransportOverlayWindow"/> and this
-/// page only decides when it should be visible.
+/// There is no fullscreen inside this page. The picture is a Win32 child window painted above the
+/// XAML, so a page cannot put controls over it - and a fullscreen that hides the navigation chrome
+/// only to have the child window own the screen duplicates what the service's own fullscreen
+/// window already does. The display mode decides: embedded draws into the stage, fullscreen lets
+/// the service cover a monitor. The dock below the stage is the only control surface either way.
 /// </para>
 /// </remarks>
 public sealed partial class MainPage : Page
 {
-    /// <summary>
-    /// How long the picture may be gone before fullscreen is given up, so a media switch does not
-    /// drop the user out of it.
-    /// </summary>
-    private static readonly TimeSpan EndOfCastGrace = TimeSpan.FromSeconds(4);
-
     /// <summary>Corner radius of an embedded picture, in DIPs; matches the cards around it.</summary>
     private const double PictureCornerRadius = 8;
 
     private bool _suppressPositionSync;
     private bool _suppressVolumeSync;
+
+    /// <summary>
+    /// True while the user's finger is on the volume slider.
+    /// </summary>
+    /// <remarks>
+    /// Every volume change is a round trip: the command is queued behind the previous one on the
+    /// service side, and the player waits for mpv to confirm before answering. Sending one per
+    /// pixel of drag therefore queues dozens of commands, and each snapshot that comes back
+    /// rewrites the slider to an older value - the handle fights the pointer and the control looks
+    /// broken. While dragging, only the local value moves; one command is sent on release.
+    /// </remarks>
+    private bool _volumeDragging;
     private bool _initialized;
-    private DispatcherTimer? _endOfCastTimer;
 
     /// <summary>Last geometry sent, so a burst of layout passes costs one message.</summary>
     private VideoTarget? _reportedTarget;
@@ -50,6 +57,21 @@ public sealed partial class MainPage : Page
         Unloaded += OnUnloaded;
         SizeChanged += OnPageSizeChanged;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+
+        // A Slider marks its own pointer events as handled while dragging, so the XAML attributes
+        // would never fire. handledEventsToo is what makes the drag boundaries observable.
+        VolumeSlider.AddHandler(
+            UIElement.PointerPressedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler(OnVolumeSliderPointerPressed),
+            handledEventsToo: true);
+        VolumeSlider.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler(OnVolumeSliderDragCompleted),
+            handledEventsToo: true);
+        VolumeSlider.AddHandler(
+            UIElement.PointerCaptureLostEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler(OnVolumeSliderDragCompleted),
+            handledEventsToo: true);
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -88,7 +110,6 @@ public sealed partial class MainPage : Page
         // The service may still be starting when the first report was sent; repeat once the
         // connection is up so a cast that starts immediately still lands in the window.
         ReportVideoTarget(force: true);
-        UpdateTransportOverlay();
 
         // The title bar's height is what the picture must leave free, and it is only known after the
         // first layout pass. One extra report once that pass has happened keeps the first cast of a
@@ -113,9 +134,6 @@ public sealed partial class MainPage : Page
             root.Changed -= OnXamlRootChanged;
         }
 
-        App.MainWindow?.SetTransportOverlayVisible(false);
-        _endOfCastTimer?.Stop();
-
         // The rectangle this page reserved is gone. Suspending rather than removing the target keeps
         // the cast where it is: the audio must not stop because the user opened the settings page.
         //
@@ -133,68 +151,11 @@ public sealed partial class MainPage : Page
 
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // Entering or leaving fullscreen resizes the window: the dock's fullscreen glyph and the
-        // floating-bar decision both follow the real presenter, not the last click.
-        SyncFullScreenGlyph();
-        UpdateTransportOverlay();
+        // A window resize moves and reshapes the stage, which the picture follows.
         ReportVideoTarget();
     }
 
     private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => ReportVideoTarget(force: true);
-
-    /// <summary>
-    /// Shows the floating transport bar only in fullscreen, where the picture covers the dock; a
-    /// windowed cast keeps the dock below the stage as its control area.
-    /// </summary>
-    /// <remarks>
-    /// Hiding the overlay is debounced by the same grace period: switching items in a cast goes
-    /// Stopped -> Transitioning -> Playing within a second, and reacting to the first Stopped would
-    /// flash the controls away and drop the user out of fullscreen every time the next item started.
-    /// </remarks>
-    private void UpdateTransportOverlay()
-    {
-        var showsOverlay = App.Settings.DisplayMode == DisplayMode.Embedded
-            && App.MainWindow?.IsFullScreen == true
-            && ViewModel.ShowsVideo;
-
-        if (showsOverlay)
-        {
-            _endOfCastTimer?.Stop();
-            App.MainWindow?.SetTransportOverlayVisible(true);
-            return;
-        }
-
-        if (App.MainWindow?.IsFullScreen != true)
-        {
-            // Windowed: the dock is the control area, the floating bar has nothing to add.
-            App.MainWindow?.SetTransportOverlayVisible(false);
-            return;
-        }
-
-        _endOfCastTimer ??= CreateEndOfCastTimer();
-        _endOfCastTimer.Stop();
-        _endOfCastTimer.Start();
-    }
-
-    private DispatcherTimer CreateEndOfCastTimer()
-    {
-        var timer = new DispatcherTimer { Interval = EndOfCastGrace };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-
-            // Re-check: the picture may have come back while the grace period ran.
-            if (ViewModel.ShowsVideo)
-            {
-                return;
-            }
-
-            App.MainWindow?.SetTransportOverlayVisible(false);
-            App.MainWindow?.SetFullScreen(false);
-        };
-
-        return timer;
-    }
 
     /// <summary>Reports the current reserved rectangle to the service, if it changed.</summary>
     private void ReportVideoTarget(bool force = false)
@@ -212,9 +173,6 @@ public sealed partial class MainPage : Page
 
         _reportedTarget = target;
 
-        // The floating bar is placed from the stage's screen rectangle, which the window can derive
-        // from this target; keeping it in step here means one geometry, one source.
-        App.MainWindow?.UpdateStageRect(target);
         _ = SendVideoTargetAsync(target);
     }
 
@@ -237,13 +195,7 @@ public sealed partial class MainPage : Page
     /// <remarks>
     /// The stage is what the video is allowed to fill - the area between the service status bars and
     /// the dock, inside the navigation view - so the title bar, the navigation pane and the dock stay
-    /// usable while a cast is on screen. In fullscreen the whole client area is used, because there
-    /// is nothing left worth keeping.
-    /// <para>
-    /// The page cannot draw controls over that picture - a Win32 child window is always painted above
-    /// its parent's XAML - so the transport bar lives in <see cref="TransportOverlayWindow"/>, which
-    /// is placed over the stage's bottom edge from <see cref="MainWindow.StageScreenRect"/>.
-    /// </para>
+    /// usable while a cast is on screen.
     /// </remarks>
     private VideoTarget BuildVideoTarget()
     {
@@ -261,32 +213,14 @@ public sealed partial class MainPage : Page
         }
 
         var scale = root.RasterizationScale;
-        double left;
-        double top;
-        double width;
-        double height;
 
-        if (App.MainWindow?.IsFullScreen == true)
-        {
-            left = 0;
-            top = 0;
-            width = root.Size.Width;
-            height = root.Size.Height;
-        }
-        else
-        {
-            // The stage's bounds already exclude the title bar, the navigation pane, the status bars
-            // and the dock, and they follow any layout change without the page having to know the
-            // window's structure.
-            var bounds = StageHost.TransformToVisual(null).TransformBounds(
-                new Rect(0, 0, StageHost.ActualWidth, StageHost.ActualHeight));
-            left = bounds.X;
-            top = bounds.Y;
-            width = bounds.Width;
-            height = bounds.Height;
-        }
+        // The stage's bounds already exclude the title bar, the navigation pane, the status bars
+        // and the dock, and they follow any layout change without the page having to know the
+        // window's structure.
+        var bounds = StageHost.TransformToVisual(null).TransformBounds(
+            new Rect(0, 0, StageHost.ActualWidth, StageHost.ActualHeight));
 
-        if (width < 2 || height < 2)
+        if (bounds.Width < 2 || bounds.Height < 2)
         {
             return new VideoTarget { Mode = mode, HostWindow = (long)App.WindowHandle };
         }
@@ -295,16 +229,11 @@ public sealed partial class MainPage : Page
         {
             Mode = mode,
             HostWindow = (long)App.WindowHandle,
-            X = (int)Math.Round(left * scale),
-            Y = (int)Math.Round(top * scale),
-            Width = (int)Math.Round(width * scale),
-            Height = (int)Math.Round(height * scale),
-
-            // Fullscreen covers the screen, where rounded corners would leave four holes to the
-            // desktop; in a window the picture matches the cards around it.
-            CornerRadius = App.MainWindow?.IsFullScreen == true
-                ? 0
-                : (int)Math.Round(PictureCornerRadius * scale),
+            X = (int)Math.Round(bounds.X * scale),
+            Y = (int)Math.Round(bounds.Y * scale),
+            Width = (int)Math.Round(bounds.Width * scale),
+            Height = (int)Math.Round(bounds.Height * scale),
+            CornerRadius = (int)Math.Round(PictureCornerRadius * scale),
         };
     }
 
@@ -313,7 +242,6 @@ public sealed partial class MainPage : Page
     /// the settings page next to its explanation.
     /// </summary>
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e) => App.MainWindow?.ShowSettings();
-
     private async void OnPlayPauseClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel.IsPlaying)
@@ -332,15 +260,6 @@ public sealed partial class MainPage : Page
 
     private void OnMuteToggleChanged(object sender, RoutedEventArgs e)
         => MuteIcon.Glyph = MuteButton.IsChecked == true ? "\uE74F" : "\uE767";
-
-    private void OnFullScreenClick(object sender, RoutedEventArgs e)
-    {
-        App.MainWindow?.SetFullScreen(App.MainWindow?.IsFullScreen != true);
-        SyncFullScreenGlyph();
-    }
-
-    private void SyncFullScreenGlyph()
-        => FullScreenIcon.Glyph = App.MainWindow?.IsFullScreen == true ? "\uE73F" : "\uE740";
 
     private async void OnPositionSliderChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
@@ -365,7 +284,51 @@ public sealed partial class MainPage : Page
             return;
         }
 
+        // Dragging only moves the local value; the commit happens on release. Sending every
+        // intermediate value queues commands faster than the player can confirm them, and the
+        // snapshots that arrive meanwhile rewrite the slider under the pointer.
+        if (_volumeDragging)
+        {
+            return;
+        }
+
         await ViewModel.SetVolumeAsync(e.NewValue);
+    }
+
+    /// <summary>
+    /// Commits the volume once, when the drag ends.
+    /// </summary>
+    /// <remarks>
+    /// Attached to the slider's own pointer events rather than a XAML <c>PointerReleased</c>
+    /// handler, because the Slider captures the pointer while dragging and a handler on the page
+    /// would not see the release.
+    /// </remarks>
+    /// <summary>
+    /// Marks the start of a drag so intermediate values stop being sent.
+    /// </summary>
+    /// <remarks>
+    /// Both the start and the end are wired from the page's constructor with
+    /// <c>AddHandler(..., handledEventsToo: true)</c>. A Slider marks its own pointer events as
+    /// handled while dragging, so an attribute on the element in XAML would never fire.
+    /// </remarks>
+    private void OnVolumeSliderPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        => _volumeDragging = true;
+
+    private async void OnVolumeSliderDragCompleted(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_volumeDragging)
+        {
+            return;
+        }
+
+        _volumeDragging = false;
+
+        if (!_initialized)
+        {
+            return;
+        }
+
+        await ViewModel.SetVolumeAsync(VolumeSlider.Value);
     }
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -383,9 +346,6 @@ public sealed partial class MainPage : Page
                 break;
             case nameof(MainPageViewModel.IsPlaying):
                 PlayPauseIcon.Glyph = ViewModel.IsPlaying ? "\uE769" : "\uE768";
-                break;
-            case nameof(MainPageViewModel.ShowsVideo):
-                UpdateTransportOverlay();
                 break;
         }
     }
