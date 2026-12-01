@@ -4,19 +4,19 @@
 
 .DESCRIPTION
   GPL-2.0-or-later is a distribution license: the obligations travel with the artifacts, not with
-  the git repository. A user who receives the portable folder or the MSIX package must get LICENSE,
-  THIRD-PARTY-NOTICES.md and the license texts without having to find this repository, so both
-  packaging scripts call this one.
+  the git repository. A user who installs the MSIX package must get LICENSE,
+  THIRD-PARTY-NOTICES.md and the license texts without having to find this repository, so
+  build-msix.ps1 calls this before packaging.
 
   It is a separate script rather than a copy-pasted block so a new channel cannot ship with the
   legal files forgotten, and it fails loudly when a source file is missing: silently packaging a
   release without its license is worse than failing the build.
 
 .PARAMETER Destination
-  Distribution folder to write into (the publish output before packaging, or dist/DlnRenderer).
+  Distribution folder to write into (the publish output before packaging).
 
 .EXAMPLE
-  pwsh tools/package/stage-legal-files.ps1 -Destination dist/DlnRenderer
+  pwsh tools/package/stage-legal-files.ps1 -Destination artifacts/msix/publish-x64
 #>
 [CmdletBinding()]
 param(

@@ -10,22 +10,22 @@ dotnet build DlnRenderer.sln -c Debug
 dotnet test DlnRenderer.sln -c Debug
 ```
 
-实测结果（2026-10-23）：**426 通过 / 0 失败，0 跳过**（Core 45、Player 25、Dlna 230、Service 126）。
+实测结果（2026-12-01）：**457 通过 / 0 失败，0 跳过**（Core 67、Player 34、Dlna 230、Service 126）。
 
 连续 3 次完整运行均为 0 失败（`dotnet test DlnRenderer.sln -c Debug --no-build`）。
 
-> §12 里 2026-10-22 那次 CI 运行的 402/403 是**历史快照**，未随用例增加改写——改了就不是那次
-> 运行的真实结果了。本文顶部的数字是本机 Debug 全量，随代码走。
+> §12 里的 CI 数字是**该次运行的历史快照**，不随用例增加改写——改了就不是那次运行的真实结果。
+> 本文顶部与各小节标题里的数字是本机 Debug 全量，随代码走。
 
-### 1.1 Core（43）
+### 1.1 Core（67）
 
 | 组 | 覆盖内容 |
 | --- | --- |
 | `PlaybackStateMachineTests` | 合法/非法转换、幂等重复状态、事件载荷、未定义枚举值拒绝 |
 | `PlaybackStatusTests` | 默认值、`with` 不可变性、`MediaInfo` 必需 URI |
-| `SettingsStoreTests`（18，阶段 C） | 缺文件给默认值、读写往返、JSON 键名可读、损坏/错形/未知字段容错、非法设备名不落盘、长度上下界、原子写入（临时文件不残留）、覆盖写 |
+| `SettingsStoreTests`（18） | 缺文件给默认值、读写往返、JSON 键名可读、损坏/错形/未知字段容错、非法设备名不落盘、长度上下界、原子写入（临时文件不残留）、覆盖写 |
 
-### 1.2 Player（23）
+### 1.2 Player（34）
 
 纯逻辑（不加载 native DLL）：
 
@@ -61,7 +61,7 @@ dotnet test DlnRenderer.sln -c Debug
 
 本节只展开 IPC；窗口、GENA 与 RenderingControl 的服务层测试见 §4.1、§5.1。
 
-`ServiceStartupOptionsTests` 覆盖命令行解析与阶段 C 新增的设置优先级：
+`ServiceStartupOptionsTests` 覆盖命令行解析与设置的优先级：
 `ApplySettings` 只补未显式给出的值，`--device-name` / `--no-hwdec` 等命令行始终优先于文件设置。
 
 `IpcServerTests` 通过真实 Named Pipe 验证：
@@ -173,7 +173,7 @@ pwsh tools/control-point/ipc-check.ps1
 | 初始版本 | 找不到 | 找不到 | 服务只应答设备级 ST，客户端取描述后不再请求 SCPD |
 | 补 `X_DLNADOC`/`URLBase`/相对 URL | 找不到 | 找不到 | 客户端仍只取描述 |
 | 补服务级 ST 应答 | **能找到** | 找不到 | BubbleUPnP 搜 `service:AVTransport:1`，此前被判定「not answered」 |
-| 换成 MiniCast 的格式协议清单 | 能找到 | 找不到 | 解决「可见但不可投送」（阶段 D 后按实测收紧为 277 条） |
+| 换成 MiniCast 的格式协议清单 | 能找到 | 找不到 | 解决「可见但不可投送」（按实测收紧为 277 条） |
 | **描述改用默认命名空间（去掉 `d:` 前缀）** | **能找到** | **能找到并投屏** | 投屏链路 `SetAVTransportURI → 加载 → Play` 全部出现在日志中 |
 
 ### 3.4 投屏链路日志（实测节选）
@@ -191,11 +191,11 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 - 「系统投屏」（控制中心里的投屏按钮）在 Android 上通常是 Miracast/Wi-Fi Direct，
   与 DLNA 是不同协议；本机 WLAN 断开时它看不到设备属预期。DLNA 投送请用
   视频 App 或 BubbleUPnP 内的「投屏/渲染器」入口。
-- GENA 事件未实现，控制端靠轮询获取状态。
+- GENA 事件已实现（§5），但真实控制端订阅仍失败——控制端因此只能靠轮询获取状态。
 - 未做长时间播放与网络中断恢复的压力测试。
 ---
 
-## 4. 投屏窗口全屏与置顶（本轮新增）
+## 4. 投屏窗口：全屏、置顶、嵌入
 
 ### 4.1 自动化覆盖
 
@@ -239,7 +239,7 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 
 实测：**26/26 通过**（显示器 2560x1440 @150% 缩放）。其中 4 项专门检查 mpv 子窗口是否可见、是否覆盖整窗——只看顶层窗口会漏掉"有声音无画面"。
 
-### 4.3 本轮复现并修复的缺陷
+### 4.3 复现并修复的缺陷
 
 1. **DPI 未声明**：进程按 96 DPI 被虚拟化，2560x1440@150% 显示器报告为 1707x960，全屏窗口只覆盖屏幕 2/3。
    必须在应用清单声明 `PerMonitorV2`；`Main` 运行后再调用 `SetProcessDpiAwarenessContext` 会被系统拒绝。
@@ -254,7 +254,7 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
    该缺陷在真机 Stop→重播时复现，截图取证后修复。
 ---
 
-## 5. GENA 事件订阅与 RenderingControl（本轮新增）
+## 5. GENA 事件订阅与 RenderingControl
 
 ### 5.1 自动化覆盖
 
@@ -285,17 +285,17 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 
 ### 5.3 尚未完成的验证（重要）
 
-> 本节是阶段 2.1 结束时的快照。阶段 B 已补做真实控制端互操作，结果见 **§7**（投送链路通过，
+> 本节记录的是 GENA/RenderingControl 刚完成时的状态。真实控制端互操作已补做，结果见 **§7**（投送链路通过，
 > 但事件订阅因 `NOTIFY` 返回 412 仍未通过），那里才是当前状态。
 
-- **真实第三方控制端未完成本轮回归。** 本轮结束时服务日志中**没有任何来自手机的投屏记录**
+- **真实第三方控制端未完成回归。** 当时服务日志中**没有任何来自手机的投屏记录**
   （`SetAVTransportURI` 计数为 0，唯一的 SUBSCRIBE 来自本机自测）。
   因此**不能声称 GENA 已通过真实客户端互操作验证**。
-- 上一轮（阶段 2.1）确认过 BubbleUPnP 与手机视频 App 能发现并投屏；本轮改动没有修改 SSDP、
+- 更早一轮确认过 BubbleUPnP 与手机视频 App 能发现并投屏；这一轮改动没有修改 SSDP、
   设备描述结构或 AVTransport 动作，自动化回归覆盖了这些路径，但**实机复测仍需补做**。
 - 曾观察到手机（192.168.1.12）取走描述后未请求 SCPD，当时服务已停止运行，
   不能据此判断客户端行为。
-- 阶段 B 的补测、取证工具与手机端待执行清单见 **§7**。
+- 补测、取证工具与手机端待执行清单见 **§7**。
 
 ### 5.4 已知限制
 
@@ -304,7 +304,7 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 - ConnectionManager 没有可事件化的变量；其订阅端点存在但初始事件为空属性集。
 ---
 
-## 6. 网络变化恢复与日志保留（阶段 A）
+## 6. 网络变化恢复与日志保留
 
 ### 6.1 网络变化恢复（A4）
 
@@ -331,17 +331,21 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 
 ---
 
-## 7. 阶段 B：真实控制端互操作验收
+## 7. 真实控制端互操作验收
 
 ### 7.1 判定规则
 
 只有**真实控制端**（日志中不是本机地址的客户端）留下的证据才算通过。
-本机脚本能证明协议行为，但不能替代第三方客户端；报告中的「仅本地脚本」不计入阶段 B 完成。
+本机脚本能证明协议行为，但不能替代第三方客户端；报告中的「仅本地脚本」不计入验收通过。
 
-### 7.2 本轮实测：真实控制端（2026-10-21 18:09–18:10）
+### 7.2 实测：真实控制端（2026-10-21 18:09–18:10）
 
-证据来源：`%LOCALAPPDATA%\DlnRenderer\logs\service-20261021.log` 最近一次服务会话，
-由 `stage-b-report.ps1` 生成（见 [`docs/stage-b-evidence.md`](stage-b-evidence.md)）。
+证据来源：`%LOCALAPPDATA%\DlnRenderer\logs\service-20261021.log` 最近一次服务会话（自第 1859 行），
+服务启动 2026-10-21 18:09:20，观察窗口 1.2 分钟。
+用 `pwsh tools/control-point/stage-b-report.ps1` 可以从日志重新生成同一张表。
+
+出现过的真实客户端：192.168.1.11（5 次 M-SEARCH）、192.168.1.12（8 次，服务应答 2 次）、
+192.168.1.72（60 次 M-SEARCH，应答 15 次）。
 
 | 检查 | 结果 | 证据 |
 | --- | --- | --- |
@@ -393,10 +397,10 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 src\DlnRenderer.Service\bin\Debug\net10.0-windows\DlnRenderer.Service.exe --http-port 18090
 
 # 2) 手机完成操作后生成证据表
-pwsh tools/control-point/stage-b-report.ps1 -OutputPath docs/stage-b-evidence.md
+pwsh tools/control-point/stage-b-report.ps1
 ```
 
-| 检查 | 192.168.1.72（本轮真实客户端） | BubbleUPnP | 手机视频 App | 判定依据 |
+| 检查 | 192.168.1.72（本次真实客户端） | BubbleUPnP | 手机视频 App | 判定依据 |
 | --- | --- | --- | --- | --- |
 | 设备发现 | 通过 | — | — | M-SEARCH + 服务应答 |
 | 视频投送 | 通过（服务端） | 待填 | 待填 | `SetAVTransportURI` + `Play` + 实际加载 |
@@ -413,7 +417,7 @@ pwsh tools/control-point/stage-b-report.ps1 -OutputPath docs/stage-b-evidence.md
 填写规则：客户端没有该入口时写「客户端未提供」，不要写「渲染器不支持」；
 不得用「代码已实现」代替「已验证」。
 
-### 7.4 本轮修复的缺陷（B5 的前置工作）
+### 7.4 修复的缺陷（取证的前置工作）
 
 | 缺陷 | 影响 | 修复 |
 | --- | --- | --- |
@@ -424,7 +428,7 @@ pwsh tools/control-point/stage-b-report.ps1 -OutputPath docs/stage-b-evidence.md
 | `media-server.js` 正斜杠 root 全 404 | 投送测试全部失败 | `path.resolve` 后再做包含检查 |
 | 本机无法验证 SSDP 发现 | 本机多播不自收 | 新增 `-Location` 跳过发现；发现由真实客户端日志证明 |
 | 报告将 0 次成功 NOTIFY 判为「通过」 | 验收表出现假阳性 | 事件订阅判定同时要求 SUBSCRIBE 与 NOTIFY 2xx |
-| 报告未按服务会话截取 | 旧会话数据混入本轮证据 | 默认只统计最近一次 `service starting` 之后；`-AllSessions` 可覆盖 |
+| 报告未按服务会话截取 | 旧会话数据混入本次证据 | 默认只统计最近一次 `service starting` 之后；`-AllSessions` 可覆盖 |
 
 ### 7.5 仍未验证
 
@@ -434,7 +438,7 @@ pwsh tools/control-point/stage-b-report.ps1 -OutputPath docs/stage-b-evidence.md
 - 封面与元数据展示（UI 未使用 `AlbumArtUri`）。
 - 网络中断恢复的真实拔插场景（§6.1）。
 
-### 7.6 已记录、本轮不修复的问题
+### 7.6 已记录、本次不修复的问题
 
 | # | 问题 | 证据 | 初步判断 |
 | --- | --- | --- | --- |
@@ -443,9 +447,9 @@ pwsh tools/control-point/stage-b-report.ps1 -OutputPath docs/stage-b-evidence.md
 | 3 | 音量/静音未被真实客户端调用 | 四个动作调用次数均为 0 | 无法证明第三方互操作，也不能判定为不支持 |
 | 4 | 本次没有音乐投送记录 | 唯一 `player loading` 为 videoItem | 需要再测一次音乐 |
 
-以上四项只记录，不在本轮修改；修复后必须用真实客户端重新生成证据表。
+以上四项只记录，未做修改；修复后必须用真实客户端重新生成证据表。
 
-## 8. 阶段 C：设置、托盘与主界面（真实窗口验收）
+## 8. 设置、托盘与主界面（真实窗口验收）
 
 ### 8.1 验收方式
 
@@ -491,7 +495,7 @@ winapp ui click <图标 slug> -a explorer --right    # 右键菜单
 | 控件无障碍名称 | 通过 | UIA 读到 `播放` / `暂停` / `停止` / `静音` / `播放进度` / `音量` |
 | 空闲连接保活 | 通过 | 连接保持 > 70 秒仍在（此前 30 秒被服务端丢弃，见 8.3） |
 
-### 8.3 本轮复现并修复的缺陷
+### 8.3 复现并修复的缺陷
 
 | 缺陷 | 现象 | 修复 |
 | --- | --- | --- |
@@ -501,17 +505,17 @@ winapp ui click <图标 slug> -a explorer --right    # 右键菜单
 | 设备名可能不保存 | `x:Bind` TwoWay 只在失焦时提交，点“保存”提交时读到旧值 | 保存前从 TextBox 显式取值 |
 | 控件缺少无障碍名称 | UIA 读到空名称的按钮与滑块 | 补 `AutomationProperties.Name` |
 
-### 8.4 本轮未验证 / 不修复
+### 8.4 未验证 / 不修复
 
-- **开机启动**：只确认了“未注册”状态（注册表 Run 项不存在）。写入会指向构建目录里的
-  exe，而打包形态未定（ROADMAP E1/R3）；打包后需要 StartupTask，阶段 E 再实测。
-- **封面图**：UI 已接入 `CoverUri`，但本轮没有控制端投送带封面的媒体，未做真实验证。
-- **UI 侧播放联动**：进度/暂停/Seek 在真实投送时的界面反馈未在本轮重测（阶段 B 已验证服务端链路）。
-- **MSIX 下的托盘与开机启动差异**：托盘已验证（阶段 C）；开机启动在 MSIX 渠道走
-  `windows.startupTask`（默认 `Enabled=false`，由设置页控制），绿色包走 HKCU Run。
+- **开机启动**：设置页开关已接入（开发运行走 HKCU Run，MSIX 走 `StartupTask` API），
+  但**未做注销/重启实测**。
+- **封面图**：UI 已接入 `CoverUri`，但没有控制端投送带封面的媒体，未做真实验证。
+- **UI 侧播放联动**：进度/暂停/Seek 在真实投送时的界面反馈未重测（§7 已验证服务端链路）。
+- **MSIX 下的托盘与开机启动差异**：托盘已验证；开机启动在 MSIX 渠道走
+  `windows.startupTask`（默认 `Enabled=false`，由设置页控制），开发运行走 HKCU Run。
   两条路径都只在开发机本机验证过，见 §11。
 - 托盘图标位于隐藏图标区（任务栏策略未改），“可见性”只验证到 UIA 能读到。
-## 9. 阶段 D：媒体兼容性实测（2026-10-21）
+## 9. 媒体兼容性实测
 
 ### 9.1 做法
 
@@ -544,96 +548,39 @@ pwsh tools/media-compat/measure-media.ps1     # 跑测量并生成 docs/media-ma
 
 ### 9.3 声明的收缩（D2，392 → 277）
 
-移除类别与依据见 `docs/architecture.md` §15.2；`SinkProtocolInfoTests` 把
+移除类别与依据见 [`architecture.md`](architecture.md) §9.2；`SinkProtocolInfoTests` 把
 「不得声明图片 / DRM / MIDI / RealMedia / 音频冒充 video/*」钉成断言。
 
 ### 9.4 未覆盖
 
 - 只测 2.5 秒自生成样片：验证「能解码、能推进」，不覆盖长片、码率上限、seek 精度。
 - 只在本机（x64 + D3D11 显卡）测过；无硬解的机器走软解，格式集合一致但 CPU 占用不同。
-- 没有真实第三方控制端投送 MKV/HEVC 的回归记录（阶段 B 只覆盖了常见 mp4）。
-## 10. 阶段 E：安装、升级与卸载（2026-10-21）
+- 没有真实第三方控制端投送 MKV/HEVC 的回归记录（真实客户端验收只覆盖了常见 mp4）。
+## 10. 安装、升级与卸载
 
-### 10.1 分发形式决策
+分发形式只有一种：**用户级 MSIX**。渠道决策见 [`packaging.md`](packaging.md)，
+安装形态的实测记录见本节 §11。
 
-绿色包 + 安装脚本，与 MSIX 渠道并存。完整理由、两条渠道的差异与重新评估条件见
-[`docs/packaging.md`](packaging.md)；MSIX 的逐项可行性论证见
-[`docs/msix-assessment.md`](msix-assessment.md)。决定性约束——**后台服务必须在 UI 退出后继续运行**——在用户级 MSIX 下由与绿色包相同的机制
-满足：UI 在用户会话里拉起服务进程，关窗不影响它。曾试过用 `desktop7:Service`（SCM 托管），
-但服务会跑在 session 0，投屏无画面，已放弃（见 §11）。
-该结论取代了本文档早期"不做 MSIX"的说法。
+早期还并存过一条"绿色包"（解压文件夹 + `install.ps1`）渠道，已于 2026-12-01 移除。
+移除理由见 [`packaging.md`](packaging.md) §1.1。它的验证记录不再保留：那套脚本已不存在，
+保留一份无法复现的验收表只会误导后来者。其中仍然有效的结论已被覆盖：
 
-### 10.2 交付物与实测命令
-
-| 脚本 | 作用 |
+| 当时的结论 | 现在在哪 |
 | --- | --- |
-| `tools/package/build-dist.ps1` | 发布 App + Service（Release / win-x64 / 框架依赖），复制 libmpv 与 Assets，并校验产物（缺 exe / native DLL / 图标即失败） |
-| `tools/package/install.ps1` | 停旧实例 → 复制到 `%ProgramFiles%\DlnRenderer` → 防火墙规则 → 开机启动 → 快捷方式 |
-| `tools/package/stop-service.ps1` | 通过 IPC `Shutdown` 干净停止服务（与托盘"退出应用"同一路径）。**按协议版本列表依次尝试**（新的在前、已知旧版在后）：它要停的往往是尚未升级的旧服务，而版本不匹配时服务端只回错误帧、不断连，所以同一条管道上可以试多个版本 |
-| `tools/package/firewall-rules.ps1` | `-Action Add` / `Remove`：UDP 1900（SSDP）+ TCP 18090（描述/SOAP/GENA） |
-| `tools/package/uninstall.ps1` | 停进程 → 删防火墙规则 → 删数据目录 → 删快捷方式与启动项 → 删安装目录 |
+| 防火墙规则只对专用/域网络开放 | §13、[`architecture.md`](architecture.md) §10.3 |
+| 升级必须先干净停服（IPC `Shutdown`，不是 kill） | [`ipc-protocol.md`](ipc-protocol.md) §6、`stop-service.ps1` |
+| 升级后 UI 与服务必须同版本 | [`ipc-protocol.md`](ipc-protocol.md) §6 |
+| `$LASTEXITCODE` 在调用脚本时不可靠，要实际查询状态 | 同类检查仍写在 `verify-service.ps1` 里 |
 
-### 10.3 三步实测（本机，Windows 11 build 26300）
+## 11. 用户级 MSIX 安装形态（实测）
 
-**安装**（`install.ps1`，管理员 PowerShell）
-
-- 输出：`installed to C:\Program Files\DlnRenderer`、防火墙两条规则 verified、
-  快捷方式创建、HKCU Run 写入。
-- 运行验证：从安装目录启动 `DlnRenderer.Service.exe --device-name InstallTest`，
-  日志显示 `ssdp alive announced on 192.168.1.9`、`http listening on 0.0.0.0:18090`；
-  `GET http://127.0.0.1:18090/description.xml` 返回 **HTTP 200**，
-  `<friendlyName>InstallTest</friendlyName>` 正确。
-- **真实设备发现**：日志出现 `ssdp answered 6 target(s) for ST=ssdp:all to 192.168.1.12`
-  （局域网内另一台设备在搜索），说明防火墙规则确实放通了入站 SSDP。
-
-**升级**（服务进程运行中再次执行 `install.ps1`）
-
-- 升级前：`DlnRenderer.Service` PID 4768 在运行，安装目录有旧版标记文件。
-- 脚本先通过 IPC 停掉该进程（`service closed the connection` → `DlnRenderer.Service has exited`），
-  再覆盖文件，最后确认 `tasklist` 中已无该进程 —— **无孤儿进程**。
-- **跨协议版本的升级也要走通这一段**：正在跑的是旧服务，它不认识新版号。脚本因此按版本列表
-  依次尝试（§3 工具表），实测对新旧服务都能干净停掉；服务日志应以
-  `shutdown requested over ipc` → `service stopped` 收尾，而不是被 `Stop-Process` 结束。
-- 副作用记录：升级不会删除安装目录里用户自己放的文件（本次的标记文件仍在）。
-  升级覆盖的是发布产物，不做整目录清空，这是有意的（避免误删日志/配置）。
-
-**卸载**（`uninstall.ps1 -RemoveShortcuts`，管理员 PowerShell）
-
-- IPC 停止 → 无进程 → 防火墙两条规则移除 → `%LOCALAPPDATA%\DlnRenderer` 删除 →
-  开始菜单/桌面快捷方式删除 → HKCU Run 项删除 → `C:\Program Files\DlnRenderer` 删除。
-- 卸载后复核：数据目录不存在、两个快捷方式不存在、`Get-NetFirewallRule DlnRenderer*` 计数 **0**、
-  安装目录不存在。
-- 未提权运行时脚本不再硬失败：防火墙步骤报告警告并继续完成其余清理。
-
-### 10.4 本轮发现并修复的脚本缺陷
-
-| 缺陷 | 现象 | 修复 |
-| --- | --- | --- |
-| `$LASTEXITCODE` 在调用运算符调用脚本时保持 `$null` | 安装/卸载脚本在防火墙步骤**误报**失败（规则其实已建/已删） | 改为实际查询 `Get-NetFirewallRule` 验证状态 |
-| `PublishTrimmed=true` + 框架依赖发布 | `dotnet publish` 报 NETSDK1102 | 显式 `-p:PublishTrimmed=false`（框架依赖本就无需裁剪） |
-| Assets 是发布产物中的文件名 | 递归复制 Assets 失败 | 复制前删除同名文件，并把 `Assets\AppIcon.ico` 等列入产物校验 |
-| 卸载脚本在未提权时整体中断 | 无管理员权限的用户连数据目录都清不掉 | 防火墙步骤包 try/catch，其余清理继续 |
-
-### 10.5 未验证 / 已知限制
-
-- **未在干净虚拟机或 Windows Sandbox 中执行**：三步都在开发机本机完成，机器上已有
-  .NET 运行时与 Windows App Runtime。干净机器上的首次运行（缺运行时、缺防火墙提示）未验证。
-- **未验证 UI 进程本身**：只启动并验证了 `DlnRenderer.Service.exe`。WinUI 窗口、托盘、
-  设置在安装形态下的表现未测（阶段 C 已验证开发目录形态）。
-- **未做升级播放中保留/终止的实测**：升级时服务被停掉，正在播放的会话随之结束。
-  ROADMAP E6 允许"正确终止"，但"播放中升级"这一具体场景未跑。
-- **Windows 10 未测**：安装脚本与防火墙命令在 Win10 上应等价，但未实测。
-- **无"添加或删除程序"条目**：卸载依赖 `uninstall.ps1`，见 `docs/packaging.md` §3。
-
-## 11. 阶段 E2：用户级 MSIX 渠道（2026-10-22）
-
-> 本节取代 2026-10-21 的旧版"MSIX 渠道与服务生命周期"。旧版验证的是 SCM 托管服务（`desktop7:Service`）
-> 的起停，结论在那个范围内是真的；但**它没有真的启动过 UI，也没有真的投过屏**，所以漏掉了两个会让
-> 产品不可用的问题（见 §11.3）。该方案已放弃，改为用户级包。
+> 用户级 MSIX 是唯一的分发形式（2026-12-01 起）。本节是安装形态的实测记录。
+> 更早一版曾用 SCM 托管的服务（`desktop7:Service`），起停验证通过但**投屏没有画面**——
+> session 0 没有桌面，建不出 GPU 交换链。该方案已放弃，原因见 §11.3。
 
 ### 11.1 做法
 
-用户级 MSIX 与绿色包共用同一套发布产物，区别只在安装方式。清单**不含** `windows.service`，
+用户级 MSIX 就是分发形态本身（2026-12-01 起唯一）。清单**不含** `windows.service`，
 服务由 UI 在用户会话里拉起。
 
 ```powershell
@@ -662,12 +609,12 @@ pwsh tools/package/verify-service.ps1              # 体检
 | 视频窗口 | `video surface created (hwnd …)`；投送时 `video presenter fullscreen/hidden` 正常切换 |
 | 真实控制端 192.168.1.72 | 取 `description.xml`/SCPD → `SUBSCRIBE` → `SetAVTransportURI` → `Play`，`Playing` |
 | 投送期间 mpv 错误 | **无**（上一版 session 0 下每次必现 swapchain 失败） |
-| 全量测试 | Core 45 / Player 25 / Dlna 230 / Service 126，共 426，0 失败 |
+| 全量测试 | Core 67 / Player 34 / Dlna 230 / Service 126，共 457，0 失败 |
 
 > 测试环境注意：机器提交内存吃紧时 `dotnet test` 会报 `OutOfMemoryException` 或
 > `Win32Exception 1455 页面文件太小`，与代码无关。`dotnet build-server shutdown` 后加 `-m:1` 串行即可。
 
-### 11.3 本轮发现并修复的缺陷
+### 11.3 发现并修复的缺陷
 
 | 缺陷 | 现象 | 根因 | 修复 |
 | --- | --- | --- | --- |
@@ -692,12 +639,12 @@ pwsh tools/package/verify-service.ps1              # 体检
   **没有截图确认**，需要目视。
 - **托盘图标**：确认了 UI 进程与窗口句柄，没有截图确认托盘图标。
 - **开机启动重启实测**：`StartupTask` 路径只验证了编译与现有测试，没有真正注销/重启。
-- **MSIX 渠道的防火墙入站规则**：没有自动方案；本机能被发现是因为绿色包的规则仍在。
+- **MSIX 渠道的防火墙入站规则**：没有自动方案；本机能被发现是因为开发时手工建的规则仍在。
 - **干净机器**：缺 Windows App Runtime 时的安装体验未验证。
 - **卸载后的数据目录**：保留策略未定，也未验证残留。
-- **正式代码签名**：当前是 dev 证书（阶段 F5）。
+- **正式代码签名**：当前是 dev 证书。
 
-## 12. CI 自动化测试（GitHub Actions，2026-10-22）
+## 12. CI 自动化测试
 
 ### 12.1 触发与步骤
 
@@ -713,8 +660,8 @@ pwsh tools/package/verify-service.ps1              # 体检
 
 **为什么是 Debug 而不是 Release**：`DlnRenderer.csproj` 对非 Debug 配置设 `PublishReadyToRun=True`，
 WinUI/AppSDK 的构建目标会把 R2R 优化带进 `dotnet build`，runner 上缺 RID 运行时包直接报
-`a valid runtime package was not found`。Release 发布路径由 `tools/package/build-dist.ps1`
-（显式 `-r win-x64`）覆盖，不进 CI。
+`a valid runtime package was not found`。Release 发布路径由 `tools/package/build-msix.ps1`
+（显式 `-a x64`）覆盖，不进 CI。
 
 ### 12.2 绿色结果（run 39708351714，2026-10-22）
 
@@ -750,7 +697,7 @@ WinUI/AppSDK 的构建目标会把 R2R 优化带进 `dotnet build`，runner 上�
 - **runner 虚拟机没有可用硬解**：`dxva2_vld` 初始化失败，mpv 回退软解。因此
   `MediaCompatibilityTests.Hardware_decoding_is_used_when_the_machine_supports_it` 被按全名
   排除——它断言的是“机器有解码器时必须用上”，前提是机器有解码器。同一测试在真实 GPU 机器
-  通过（阶段 D）；覆盖软解回退的兄弟测试在 CI 正常运行。
+  通过；覆盖软解回退的兄弟测试在 CI 正常运行。
 - **镜像不带 ffmpeg**：由 choco 安装，`-version` 断言保证路径正确时才继续。
 - **镜像不带 libmpv**（刻意不入库）：由 `-Download` 拉取，校验失败则步骤报错。
 
@@ -764,11 +711,14 @@ WinUI/AppSDK 的构建目标会把 R2R 优化带进 `dotnet build`，runner 上�
 
 ### 12.5b 发布工作流（`release.yml`）
 
-独立于 `ci.yml`，手动触发，构建绿色包 + MSIX 并开 GitHub Release。用固定证书连续发了
-`v0.1.0`（`39714170910`）与正式版 `v0.2.0`（`39715222046`），均全部步骤通过、**零 annotation**；
-下载回来的资产 `sha256sum -c` 全部 `OK`，两个版本的 `.cer` 哈希一致，签名验证为 `Valid`，
-**0.1.0 → 0.2.0 原地升级成功**，正式版全新安装亦为 `Status: Ok`。
-完整记录与证书步骤见 [`docs/packaging.md`](packaging.md) §7。
+独立于 `ci.yml`，手动触发，构建 MSIX 并开 GitHub Release。**全自动**：版本号从
+`Directory.Build.props` 读取，发布说明从 `CHANGELOG.md` 提取，tag 由 workflow 自己创建——
+不需要在 GitHub 网页上编辑任何东西。流程与输入见 [`packaging.md`](packaging.md) §7。
+
+用固定证书连续发了 `v0.1.0`（`39714170910`）与正式版 `v0.2.0`（`39715222046`），
+均全部步骤通过、**零 annotation**；下载回来的资产 `sha256sum -c` 全部 `OK`，
+两个版本的 `.cer` 哈希一致，签名验证为 `Valid`，**0.1.0 → 0.2.0 原地升级成功**，
+正式版全新安装亦为 `Status: Ok`。
 
 迭代中暴露的两个真问题（与 CI 主工作流同源：**不要把"看起来成功"当成功**）：
 
@@ -806,7 +756,7 @@ WinUI/AppSDK 的构建目标会把 R2R 优化带进 `dotnet build`，runner 上�
 "被取代的状态直接替换"。50 次更新因此可以合法地只产生一条投递，发出几条取决于泵恰好跑多快。
 
 真正有保证的是**最后一次写入的值**：最后一次入队一定会重启泵，而泵的退出判定与 `_pending` 由
-同一把锁守护，两种交错顺序都保证它会被发出（见 [`architecture.md`](architecture.md) §14.5）。
+同一把锁守护，两种交错顺序都保证它会被发出（见 [`architecture.md`](architecture.md) §8.5）。
 断言因此改为"等存活订阅者收到最新值"，而不是数条数。
 
 同时把"移除哪一个订阅者"从 `Registry.ForService(...).First()` 改成**用订阅时返回的 SID 显式
@@ -852,7 +802,7 @@ CI 上有时候能过，只是因为状态偶尔先走到 `Stopped`。修法是�
 失败时**没有任何内部记录**可看。现在两个测试的日志都落盘，并在超时时把最后 40 行附进异常消息——
 上面那段 Seek 的日志就是这么来的。没有它，这次的失败仍然只能报"它没发生"。
 
-## 13. 防火墙发现能力：检测与一键放行（2026-10-23）
+## 13. 防火墙发现：检测与一键放行
 
 **问题**：入站规则缺失时，服务本地一切正常（IPC 通、状态正确、播放无错），只是控制端永远发现不了
 这台电脑。清单能力不保证生成规则，用户级 MSIX 也没有安装期提权钩子，所以"装完就坏了"最容易发生在
@@ -866,7 +816,7 @@ CI 上有时候能过，只是因为状态偶尔先走到 `Stopped`。修法是�
 | 检查 | 结果 |
 | --- | --- |
 | `dotnet build DlnRenderer.sln -c Debug -p:Platform=x64` | 成功，0 警告 0 错误 |
-| `dotnet test … --no-build` | **442 通过 / 0 失败 / 0 跳过**（Core 61、Player 25、Dlna 230、Service 126） |
+| `dotnet test … --no-build` | **457 通过 / 0 失败 / 0 跳过**（Core 67、Player 34、Dlna 230、Service 126） |
 | 新增 `FirewallCoverageTests` | 16 个：端口/协议/范围/列表匹配、程序限定（按文件名，覆盖 MSIX 版本化路径）、profile 阻断与覆盖、防火墙关闭、无网络、不可读策略、端口号透传、大小写与 `DomainAuthenticated` 映射 |
 
 ### 13.2 真实策略读取（本机，Windows 11 26300）
@@ -891,7 +841,7 @@ exposure: ssdp=Covered http=Covered open=True attention=False
 
 | 分支 | 结果 |
 | --- | --- |
-| 绿色包：`-Program <安装目录>\DlnRenderer.Service.exe` | exit 0，两条规则通过参数校验 |
+| 按程序限定：`-Program <服务 exe 路径>`（已不再使用） | exit 0，两条规则通过参数校验 |
 | MSIX：`-PackageFamilyName <包族名>`（`-Program` 作回退） | exit 0，两条规则通过参数校验 |
 | 删除已有规则（管道 + `-WhatIf`） | 对同名的两条 MSIX 规则实际命中，输出 `WhatIf: Remove-NetFirewallRule …` |
 

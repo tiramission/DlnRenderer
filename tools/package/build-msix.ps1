@@ -3,14 +3,13 @@
   Builds and signs the DlnRenderer MSIX package (stage E, MSIX channel).
 
 .DESCRIPTION
-  MSIX is a formal delivery target alongside the portable build. Both channels share the same
-  App/Service/libmpv output: this script only adds packaging and signing on top, so there is no
-  second implementation to keep in sync.
+  MSIX is the only delivery target. It reuses the same App/Service/libmpv publish output that a
+  local debug run produces: this script only adds staging, packaging and signing on top.
 
   Steps:
     1. Generates a development certificate whose Publisher matches the manifest (winapp cert
        generate), unless -Cert points at an existing one. A real CA certificate is the
-       production path; see docs/msix-assessment.md §D.
+       production path; see docs/packaging.md §5.
     2. Publishes the Service and the App into one staging folder and copies libmpv and the
        app's loose Assets in, so the package carries both executables.
     3. Packages that folder with winapp package and signs it.
@@ -139,8 +138,8 @@ Write-Step "publishing DlnRenderer.App ($Configuration, win-$Arch)"
     -o $publishDir --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "app publish failed" }
 
-# libmpv is not vendored (GPL-2.0-or-later, docs/licenses.md), so it is copied in by path like
-# build-dist.ps1 does. The service is the only process that loads it.
+# libmpv is not vendored (GPL-2.0-or-later, docs/licenses.md), so it is copied in by path. The
+# service is the only process that loads it.
 Copy-Item -LiteralPath $libmpv -Destination (Join-Path $publishDir 'libmpv-2.dll') -Force
 
 # The app's Assets must be loose files as well as PRI resources: the window/title-bar icon is

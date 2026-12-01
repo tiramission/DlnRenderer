@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     libmpv is NOT vendored in this repository. It is GPL-2.0-or-later, and the project is
-    GPL-2.0-or-later too (docs/architecture.md §17): the obligation is to tell recipients what
+    GPL-2.0-or-later too (docs/architecture.md §11): the obligation is to tell recipients what
     they got, which THIRD-PARTY-NOTICES.md does, not to put the binary in git.
 
     By default the script copies an existing local DLL (Scoop's mpv-dev package) and records

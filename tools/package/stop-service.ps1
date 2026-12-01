@@ -3,13 +3,19 @@
   Stops a running DlnRenderer service through the IPC pipe (stage E, E5).
 
 .DESCRIPTION
-  The uninstall path needs a clean stop, not a kill: the service owns the named pipe, the
-  SSDP socket and the video window, and a hard kill leaves the SSDP socket in TIME_WAIT so a
-  freshly installed copy cannot rejoin multicast for a while.
+  A clean stop, not a kill: the service owns the named pipe, the SSDP socket and the video
+  window, and a hard kill leaves the SSDP socket in TIME_WAIT so a freshly started copy cannot
+  rejoin multicast for a while.
 
   This speaks the same length-prefixed JSON protocol as the WinUI app (IpcProtocol.PipeName),
   so it exercises the real shutdown path. If the pipe is gone (service already stopped) that
   is a success, not an error.
+
+  Where it is needed now that MSIX is the only channel: an MSIX upgrade cannot stop the running
+  process (a package has no elevated install hook), so an old service can survive the update.
+  The in-app "restart background service" button is the normal fix; this script is the same
+  thing from a shell, for scripted verification and for a machine where the UI will not start.
+  It is also what a test or a maintenance script should call instead of Stop-Process.
 
 .EXAMPLE
   pwsh tools/package/stop-service.ps1

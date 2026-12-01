@@ -28,7 +28,7 @@
     The second playback engine. LibVLCSharp is the official VideoLAN .NET binding (LGPL-2.1-or-later,
     maintained by the libvlc team); VideoLAN.LibVLC.Windows ships native libvlc.dll/libvlccore.dll
     plus the plugin tree into <output>\libvlc\win-x64, where LibVLCSharp's Core.Initialize() finds
-    them. The project is GPL-2.0-or-later (docs/architecture.md §17.1), so linking an LGPL library
+    them. The project is GPL-2.0-or-later (docs/architecture.md §11.1), so linking an LGPL library
     and shipping its binaries is the license-compliant form; docs/licenses.md records both packages.
   -->
   <ItemGroup>
@@ -39,7 +39,7 @@
   <!--
     libmpv is a native DLL and is NOT vendored in this repository: it is a 116 MiB GPL-2.0-or-later
     binary, and the project ships it in distributions rather than in git. The licensing decision
-    is made (docs/architecture.md §17.1): the project is GPL-2.0-or-later too, so shipping the DLL
+    is made (docs/architecture.md §11.1): the project is GPL-2.0-or-later too, so shipping the DLL
     is what the license expects, and THIRD-PARTY-NOTICES.md tells recipients what they got.
     scripts/fetch-libmpv.ps1 copies a verified build into this folder; the warning below is the
     reminder for a checkout that has not run it yet, not a licensing caveat.

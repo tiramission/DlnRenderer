@@ -14,9 +14,9 @@ namespace DlnRenderer.Services;
 /// nothing else.
 /// </para>
 /// <para>
-/// Names and scope match <c>tools/package/firewall-rules.ps1</c> on purpose: the portable installer
-/// and the uninstaller address the rules by display name, so the two paths must agree or an
-/// in-app repair would leave rules behind that uninstall does not remove.
+/// Names and scope match <c>tools/package/firewall-rules.ps1</c> on purpose: that script is the
+/// manual fallback for a rule that was deleted or edited by hand, and it removes rules by display
+/// name, so the two paths must agree or one would leave behind rules the other does not touch.
 /// </para>
 /// </remarks>
 internal static class FirewallRuleInstaller
@@ -26,7 +26,7 @@ internal static class FirewallRuleInstaller
 
     private const int ErrorCancelled = 1223;
 
-    /// <summary>Display name of the SSDP rule; shared with the portable installer scripts.</summary>
+    /// <summary>Display name of the SSDP rule; shared with <c>tools/package/firewall-rules.ps1</c>.</summary>
     public const string SsdpRuleName = "DlnRenderer SSDP (UDP 1900)";
 
     public static string ServiceRuleName(int httpPort) => $"DlnRenderer Service (TCP {httpPort})";

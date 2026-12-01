@@ -11,7 +11,12 @@
     - DlnRenderer SSDP (inbound, UDP 1900)
     - DlnRenderer Service (inbound, TCP <port>)
 
-  The uninstall path removes exactly these names; nothing else is touched.
+  The same two display names are used by the app's in-app repair
+  (App/Services/FirewallRuleInstaller), which is the normal path under the MSIX channel: a
+  package has no elevated install hook, so the user grants one UAC prompt from Settings
+  instead. This script exists for the cases the app cannot cover - a rule that was deleted or
+  edited by hand, a port changed outside the app, or a machine where the app cannot read the
+  policy at all - so both paths must address the rules by the same names.
 
   Requires an elevated shell: run from an administrator PowerShell.
 
@@ -23,15 +28,8 @@
 
 .EXAMPLE
   pwsh tools/package/firewall-rules.ps1 -Action Add     # as administrator
-  pwsh tools/package/firewall-rules.ps1 -Action Remove  # during uninstall
+  pwsh tools/package/firewall-rules.ps1 -Action Remove  # clean up by hand
 #>
-[CmdletBinding()]
-param(
-    [ValidateSet('Add', 'Remove')]
-    [string]$Action = 'Add',
-    [int]$Port = 18090,
-    [string]$ProgramPath = ''
-)
 
 $ErrorActionPreference = 'Stop'
 
@@ -60,20 +58,15 @@ if ($Action -eq 'Add') {
         -Action Allow -Profile Private,Domain `
         -Description 'DlnRenderer SSDP discovery (M-SEARCH responses and alive/bye announcements).' | Out-Null
 
-    $serviceParams = @{
-        DisplayName = $serviceRule
-        Direction   = 'Inbound'
-        Protocol    = 'TCP'
-        LocalPort   = $Port
-        Action      = 'Allow'
-        Profile     = 'Private,Domain'
-        Description = 'DlnRenderer DLNA service: device description, SOAP control and GENA callbacks.'
-    }
-    if ($ProgramPath -and (Test-Path -LiteralPath $ProgramPath)) {
-        # Scoping to the binary keeps the port from being opened by unrelated programs.
-        $serviceParams['Program'] = $ProgramPath
-    }
-    New-NetFirewallRule @serviceParams | Out-Null
+    # No -Program scoping: an MSIX install lives under a version-stamped path in
+    # C:\Program Files\WindowsApps that changes on every upgrade, so a rule bound to the
+    # executable would silently stop matching after the first update. The rule is bound to the
+    # port and limited to private/domain networks instead, which is what the in-app repair does
+    # too (scoped by package family name there).
+    New-NetFirewallRule -DisplayName $serviceRule `
+        -Direction Inbound -Protocol TCP -LocalPort $Port `
+        -Action Allow -Profile Private,Domain `
+        -Description 'DlnRenderer DLNA service: device description, SOAP control and GENA callbacks.' | Out-Null
 
     Write-Host "added: $ssdpRule" -ForegroundColor Green
     Write-Host "added: $serviceRule" -ForegroundColor Green

@@ -17,7 +17,7 @@
 ## 2. 首次准备：获取 libmpv
 
 `libmpv-2.dll` 是原生依赖，**不在仓库中**（GPL-2.0-or-later 二进制，二进制不入库，但**随分发包提供**；
-义务与决策见 `docs/architecture.md` §17）。
+义务与决策见 [`architecture.md`](architecture.md) §11）。
 
 ```powershell
 pwsh scripts/fetch-libmpv.ps1            # 本机已有 Scoop mpv-dev 时：直接复制
@@ -46,7 +46,7 @@ dotnet build DlnRenderer.sln -c Debug
 dotnet test DlnRenderer.sln -c Debug
 ```
 
-预期结果（本轮实测，2026-10-23）：构建 0 警告 / 0 错误，测试 **426 通过 / 0 失败**（Core 45、Player 25、Dlna 230、Service 126）。
+预期结果（2026-12-01 实测）：构建 0 警告 / 0 错误，测试 **457 通过 / 0 失败 / 0 跳过**（Core 67、Player 34、Dlna 230、Service 126）。
 
 测试分两类：
 
@@ -59,9 +59,9 @@ dotnet test DlnRenderer.sln -c Debug
 
 `.github/workflows/ci.yml` 在 `windows-latest` 上跑与上面完全相同的命令，但它**自己供应**两个原生
 依赖，所以播放器相关用例是真实执行而不是跳过：`fetch-libmpv.ps1 -Download`（双哈希校验）、
-`choco install ffmpeg`。2026-10-22 那次运行是 **402 通过 / 0 失败 / 0 跳过**（另 1 个 GPU 硬解测试
-因 runner 无显卡按全名排除）；此后用例数增加到 426，CI 尚未重跑。细节与迭代记录见
-`docs/testing.md` §12。
+`choco install ffmpeg`。CI 上一次完整运行是 402 通过 / 0 失败 / 0 跳过（另 1 个 GPU 硬解测试
+因 runner 无显卡按全名排除），那之后用例数已增加到 457，CI 尚未重跑。细节见
+[`testing.md`](testing.md) §12。
 
 ## 4. 运行
 
@@ -173,7 +173,7 @@ winapp unregister --manifest src/DlnRenderer.App/Package.appxmanifest
 - `src/DlnRenderer.App/packages.lock.json`（App 的依赖锁文件）。
 - `src/DlnRenderer.App/Properties/PublishProfiles/*.pubxml`（仅描述目标 RID，无凭据）。
 
-本轮未配置远程仓库，也未推送。
+本仓库未配置远程仓库。
 
 ## 8. 目录说明
 
@@ -192,8 +192,9 @@ tools/package/               build-dist / install / uninstall / firewall-rules /
 tools/assets/                make-icons（生成应用图标与 MSIX 瓦片/启动图）
 src/DlnRenderer.App/Assets/  AppIcon.ico、瓦片与启动图（均由 make-icons 生成）
 scripts/fetch-libmpv.ps1
-docs/                        architecture / testing / development / packaging / msix-assessment
-                             protocol（DLNA/UPnP 侧） / ipc-protocol（UI ↔ 服务） / media-matrix / licenses
+docs/                        architecture（决策） / testing（验证记录） / development（本文件）
+                             packaging（分发与发布） / protocol（DLNA/UPnP 侧）
+                             ipc-protocol（UI ↔ 服务） / media-matrix / licenses
 ```
 
 ## 9. 图标与图片资源

@@ -4,9 +4,9 @@
 
 > 当前状态：**DLNA 投屏链路可用，协议层完整**。设备发现、投屏播放、全屏置顶窗口、
 > GENA 事件订阅与音量/静音控制均已实现，并有自动化测试覆盖。
-> 分发渠道有两条（绿色包 + 用户级 MSIX），安装/升级/卸载与 MSIX 下的投送链路已在本机实测；
-> **但尚未达到可对外分发的状态**：干净机器未验证、未代码签名（见下文）。
-> 许可证已定案（阶段 F）：**GPL-2.0-or-later**，法律文件随包分发，见 `LICENSE` 与
+> 分发形式只有一种：**用户级 MSIX 包**（安装不需要管理员）。安装/升级/卸载与 MSIX 下的投送链路
+> 已在本机实测；**但尚未达到可对外分发的状态**：干净机器未验证、未代码签名（见下文）。
+> 许可证已定案：**GPL-2.0-or-later**，法律文件随包分发，见 `LICENSE` 与
 > [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
 
 [![CI](https://github.com/tiramission/DlnRenderer/actions/workflows/ci.yml/badge.svg)](https://github.com/tiramission/DlnRenderer/actions/workflows/ci.yml) [![Release](https://github.com/tiramission/DlnRenderer/actions/workflows/release.yml/badge.svg)](https://github.com/tiramission/DlnRenderer/actions/workflows/release.yml)
@@ -23,10 +23,12 @@
 - 设置页：设备名、开机启动、关闭窗口行为、硬件解码；保存到 `%LOCALAPPDATA%\DlnRenderer\settings.json`，服务启动时读取（命令行参数优先）
 - 「网络与发现」：读取本机防火墙策略判断 UDP 1900 / TCP 18090 是否被当前网络放行，缺失时一次 UAC 授权即可补齐；服务已连接但未放行时主页显示警告并可跳转
 - 主页 / 设置导航（`NavigationView`），控件带无障碍名称
+- 播放内核可选 **mpv（libmpv，默认）** 或 **VLC（libvlc）**，切换需重启后台服务；当前内核显示在控制坞与全屏控制条上
 
 ### 后台服务（`DlnRenderer.Service.exe`）
 
-- 独立进程：SSDP 发现、HTTP/SOAP 控制、GENA 事件、libmpv 播放、Named Pipe IPC 服务端
+- 独立进程：SSDP 发现、HTTP/SOAP 控制、GENA 事件、播放、Named Pipe IPC 服务端
+- 两个播放内核（`MpvPlayer` / `VlcPlayer`）实现同一个 `IMediaPlayer`，画进同一个视频窗口
 - 视频在全屏置顶窗口中渲染，支持多显示器、DPI 感知、`Escape` 退出全屏
 - 仅当前用户可连接的 Named Pipe（`PipeOptions.CurrentUserOnly`）
 
@@ -37,7 +39,7 @@
 | SSDP | M-SEARCH 应答（6 个目标全应答）、`ssdp:alive` / `ssdp:byebye` 公告 |
 | 设备描述 / SCPD | 默认命名空间、相对服务 URL、`dlna:X_DLNADOC` |
 | AVTransport | `SetAVTransportURI`、`Play`、`Pause`、`Stop`、`Seek`、`GetTransportInfo`、`GetPositionInfo`、`GetMediaInfo`、`GetDeviceCapabilities`、`GetTransportSettings`、`GetCurrentTransportActions` |
-| ConnectionManager | `GetProtocolInfo`（277 条格式声明，阶段 D 按 libmpv 实测收紧，见 [docs/media-matrix.md](docs/media-matrix.md)）、`GetCurrentConnectionIDs`、`GetCurrentConnectionInfo` |
+| ConnectionManager | `GetProtocolInfo`（277 条格式声明，按 libmpv 实测收紧，见 [docs/media-matrix.md](docs/media-matrix.md)）、`GetCurrentConnectionIDs`、`GetCurrentConnectionInfo` |
 | RenderingControl | `GetVolume`、`SetVolume`、`GetMute`、`SetMute`、`ListPresets`、`SelectPreset` |
 | GENA | `SUBSCRIBE` / 续订 / `UNSUBSCRIBE`，`LastChange` 事件（AVTransport 与 RenderingControl） |
 
@@ -47,8 +49,8 @@
 
 ```text
 dotnet test DlnRenderer.sln -c Debug
-# 403 通过 / 0 失败 / 0 跳过
-# Core 43、Player 23、Dlna 222、Service 115
+# 457 通过 / 0 失败 / 0 跳过
+# Core 67、Player 34、Dlna 230、Service 126
 ```
 
 CI（GitHub Actions，push/PR 触发，见 [.github/workflows/ci.yml](.github/workflows/ci.yml)）在干净
@@ -57,17 +59,11 @@ runner 上拉取评审过的 libmpv（双哈希校验）、安装 ffmpeg 后跑�
 [`docs/testing.md`](docs/testing.md) §12。
 
 协议层另有真实服务端到端脚本，见 `tools/control-point/`；
-媒体兼容性实测见 `tools/media-compat/`；安装/卸载脚本见 `tools/package/`。
+媒体兼容性实测见 `tools/media-compat/`；打包、体检与维护脚本见 `tools/package/`。
 
 ### 下载与安装（发布版）
 
-从 [Releases](https://github.com/tiramission/DlnRenderer/releases) 下载，两种方式任选：
-
-**绿色包**
-
-1. 解压 `DlnRenderer-<版本>-win-x64.zip`
-2. 以管理员 PowerShell 运行 `install.ps1`（复制到 Program Files、添加防火墙规则、创建快捷方式）
-3. 启动 `DlnRenderer.exe`，在局域网内的 DLNA 控制端里选这台设备投屏
+从 [Releases](https://github.com/tiramission/DlnRenderer/releases) 下载 `DlnRenderer-<版本>-win-x64.msix`。
 
 **MSIX（用户级，安装本身不需要管理员）**
 
@@ -82,7 +78,7 @@ Add-AppxPackage -Path .\DlnRenderer-<版本>-win-x64.msix
 
 > ⚠️ 该证书的私钥公开在仓库中，所以它只代表身份标签（`CN=AppPublisher`），**不代表来源**。
 > 验证来源请核对发布页的 `SHA256SUMS-assets.txt` 或 GitHub 显示的 asset digest。
-> 正式 CA 签名为阶段 F5 的遗留项，见 [docs/packaging.md](docs/packaging.md) §5。
+> 正式 CA 签名仍是遗留项，见 [docs/packaging.md](docs/packaging.md) §5。
 
 前置条件：Windows 10 1809+ / Windows 11（x64）、.NET 10 桌面运行时；MSIX 还需
 Windows App Runtime 2.5.1+（清单已声明，缺失时安装器会直接报错而不是装完再崩）。
@@ -90,22 +86,21 @@ Windows App Runtime 2.5.1+（清单已声明，缺失时安装器会直接报错
 ### 自行打包
 
 ```powershell
-pwsh tools/package/build-dist.ps1   # 绿色包 → dist/DlnRenderer
-pwsh tools/package/build-msix.ps1   # MSIX → dist/msix/DlnRenderer-x64.msix
+pwsh tools/package/build-msix.ps1   # → dist/msix/DlnRenderer-x64.msix
 ```
 
-两条渠道共用同一套发布产物。MSIX 需要 `winapp` CLI 与 Windows Kits 的 `makeappx.exe`
-（用于打包后解包回验）。安装 MSIX 前需一次性信任 dev 证书（需管理员）：
-`winapp cert install tools/package/devcert.pfx` 或用 Release 里的 `DlnRenderer-dev.cer`。证书在仓库中固定，
-**只信任一次即可**，后续版本升级无需重做；但它的私钥是公开的，所以只代表身份标签，
-**不代表来源**——来源请核对 `SHA256SUMS-assets.txt`。渠道差异见 [docs/packaging.md](docs/packaging.md)。
+打包需要 `winapp` CLI 与 Windows Kits 的 `makeappx.exe`（用于打包后解包回验）。安装 MSIX 前需一次性
+信任 dev 证书（需管理员）：`winapp cert install tools/package/devcert.pfx` 或用 Release 里的
+`DlnRenderer-dev.cer`。证书在仓库中固定，**只信任一次即可**，后续版本升级无需重做；但它的私钥是
+公开的，所以只代表身份标签，**不代表来源**——来源请核对 `SHA256SUMS-assets.txt`。
+运行方式与验证流程见 [docs/packaging.md](docs/packaging.md)。
 
 ## 尚未实现
 
 | 项 | 说明 |
 | --- | --- |
-| **开机启动** | 设置页开关已接入：未打包走 HKCU Run（安装形态已实测，阶段 E），打包（MSIX）走 `StartupTask` API（仅验证到编译，**未做注销/重启实测**）；"登录后自动启动并可直接投屏"尚未做完整重启验证 |
-| **安装包** | 有绿色包 + 安装脚本与**用户级 MSIX 包**（`tools/package/`，见 [docs/packaging.md](docs/packaging.md)）。MSIX 以当前用户安装、不注册 Windows 服务，服务由 UI 在用户会话里拉起；CI 已产出并在本机验证安装与原地升级（`docs/packaging.md` §7.5）。**仍未经干净机器验证**，MSIX 的开机启动（`StartupTask`）未做重启实测，Publisher 仍是 dev 证书值而非 CA |
+| **开机启动** | 设置页开关已接入：开发运行时走 HKCU Run，MSIX 走 `StartupTask` API（仅验证到编译，**未做注销/重启实测**）；"登录后自动启动并可直接投屏"尚未做完整重启验证 |
+| **安装包** | **只有用户级 MSIX 包**（`tools/package/`，见 [docs/packaging.md](docs/packaging.md)）。以当前用户安装、不注册 Windows 服务，服务由 UI 在用户会话里拉起；CI 已产出并在本机验证安装与原地升级（[docs/packaging.md](docs/packaging.md) §7.5）。**仍未经干净机器验证**，开机启动（`StartupTask`）未做重启实测，Publisher 仍是 dev 证书值而非 CA |
 | **字幕与多音轨** | 播放器层无字幕加载与音轨选择接口 |
 | **播放队列** | 单媒体模型，`NextURI` 恒为空 |
 | **网络接口变化的真实拔插验证** | 已监听 `NetworkAddressChanged` 并增量增删组播成员（单元测试覆盖），但没有真实拔插网线/切换 Wi-Fi 的验证记录 |
@@ -198,28 +193,28 @@ src/DlnRenderer.App/        WinUI 3 UI（只做状态展示与 IPC 控制）
 src/DlnRenderer.Core/       领域模型、播放状态机、IPC 契约
 src/DlnRenderer.Dlna/       SSDP、HTTP、SOAP、AVTransport、ConnectionManager、
                             RenderingControl、GENA、DIDL 解析
-src/DlnRenderer.Player/     libmpv 互操作与状态映射
-src/DlnRenderer.Service/    后台服务：播放会话、DLNA 宿主、IPC 服务端、视频窗口
-tests/                      Core / Player / Dlna / Service 测试
-tools/control-point/        真实协议验证脚本
-docs/                       架构、开发、测试与许可证文档
+src/DlnRenderer.Player/     libmpv 互操作、libVLC 适配器、状态映射
+tools/package/              MSIX 打包与签名、哈希清单、体检与维护脚本
+docs/                       架构、开发、测试、分发与许可证文档
 ```
 
 ## 文档
 
-- [ROADMAP.md](ROADMAP.md) —— 当前阶段判断、优先级与阶段计划
+- [CHANGELOG.md](CHANGELOG.md) —— 每个版本的变更（发布说明的来源）
 - [docs/architecture.md](docs/architecture.md) —— 架构决策记录与已知限制
-- [docs/development.md](docs/development.md) —— 开发步骤
+- [docs/development.md](docs/development.md) —— 开发环境、构建、运行与调试
 - [docs/testing.md](docs/testing.md) —— 自动化测试与真实设备验收记录
-- [docs/packaging.md](docs/packaging.md) —— 分发渠道决策与两条渠道的差异
-- [docs/msix-assessment.md](docs/msix-assessment.md) —— MSIX 逐项可行性评估
+- [docs/packaging.md](docs/packaging.md) —— MSIX 打包、签名与发布流程
 - [docs/licenses.md](docs/licenses.md) —— 依赖与许可证清单
+- [docs/protocol.md](docs/protocol.md) —— DLNA/UPnP 协议面与客户端兼容性取舍
+- [docs/ipc-protocol.md](docs/ipc-protocol.md) —— 界面 ↔ 后台服务的命名管道协议
+- [docs/media-matrix.md](docs/media-matrix.md) —— 实测媒体格式矩阵
 - [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) —— 随包第三方组件声明
 
 ## 许可证
 
 本项目采用 **GPL-2.0-or-later**，全文见 [`LICENSE`](LICENSE)。选择与 libmpv 的许可证一致，
-理由见 [docs/architecture.md](docs/architecture.md) §17。
+理由见 [docs/architecture.md](docs/architecture.md) §11。
 
 分发包内含 `LICENSE`、`LICENSES/`（第三方许可证全文）与 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)，
 由 `tools/package/stage-legal-files.ps1` 在打包时写入。核对 libmpv 的实际构建与哈希：

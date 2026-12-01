@@ -164,7 +164,7 @@ foreach ($row in ($hwdecRows | Sort-Object File)) {
 [void]$sb.AppendLine()
 [void]$sb.AppendLine('- 只测了本机（x64 + D3D11 显卡）。老机器没有硬解时，视频走软件解码，CPU 占用更高，但不受影响的格式集合一致。')
 [void]$sb.AppendLine('- 只测 2.5 秒自生成样片，验证的是“能不能解码与推进”，不是长片、码率上限或 seek 精度。')
-[void]$sb.AppendLine('- 内嵌字幕与双音轨样片（`video-h264-dualaudio-subrip.mkv`）可以播放，但渲染器尚未暴露字幕/音轨选择（D4/D5，见 ROADMAP）。')
+[void]$sb.AppendLine('- 内嵌字幕与双音轨样片（`video-h264-dualaudio-subrip.mkv`）可以播放，但渲染器尚未暴露字幕/音轨选择（见 docs/architecture.md §9.4）。')
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $OutputPath) | Out-Null
 Set-Content -Path $OutputPath -Value $sb.ToString() -Encoding utf8

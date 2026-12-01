@@ -1,4 +1,4 @@
-# 媒体兼容性矩阵（阶段 D 实测）
+# 媒体兼容性矩阵（实测）
 
 > 本文件由 `pwsh tools/media-compat/measure-media.ps1` 生成，数据来自**真实播放**：
 > 样片用 ffmpeg 自生成（无版权、单个 < 300 KB，不入库），由 `MediaCompatibilityTests`
@@ -82,5 +82,5 @@ pwsh tools/media-compat/measure-media.ps1   # 重新测量并覆盖本文件
 
 - 只测了本机（x64 + D3D11 显卡）。老机器没有硬解时，视频走软件解码，CPU 占用更高，但不受影响的格式集合一致。
 - 只测 2.5 秒自生成样片，验证的是“能不能解码与推进”，不是长片、码率上限或 seek 精度。
-- 内嵌字幕与双音轨样片（`video-h264-dualaudio-subrip.mkv`）可以播放，但渲染器尚未暴露字幕/音轨选择（D4/D5，见 ROADMAP）。
+- 内嵌字幕与双音轨样片（`video-h264-dualaudio-subrip.mkv`）可以播放，但渲染器尚未暴露字幕/音轨选择（见 [`architecture.md`](architecture.md) §9.4）。
 

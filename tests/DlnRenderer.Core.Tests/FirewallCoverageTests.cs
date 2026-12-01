@@ -107,8 +107,8 @@ public class FirewallCoverageTests
     [Fact]
     public void A_rule_limited_to_another_network_category_is_reported_as_profile_blocked()
     {
-        // The portable installer deliberately limits its rules to private/domain networks, so a
-        // machine that answered "public network" in Windows is unreachable by design.
+        // DlnRenderer deliberately limits its rules to private/domain networks, so a machine that
+        // answered "public network" in Windows is unreachable by design.
         var exposure = Evaluate(
             [Rule("UDP", "1900", profiles: "Private, Domain"), Rule("TCP", "18090", profiles: "Private, Domain")],
             activeProfiles: ["Public"]);

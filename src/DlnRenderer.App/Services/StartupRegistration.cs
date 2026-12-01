@@ -9,14 +9,14 @@ namespace DlnRenderer.Services;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Unpackaged (portable build, development): the current user's Run key. Deliberately HKCU only:
-/// starting with Windows is a per-user preference and must not require administrator rights.
+/// Unpackaged (a development run from <c>bin</c>): the current user's Run key. Deliberately HKCU
+/// only: starting with Windows is a per-user preference and must not require administrator rights.
 /// </para>
 /// <para>
-/// Packaged (MSIX): the manifest's <c>windows.startupTask</c> through the <see cref="StartupTask"/>
-/// API. A Run key would point into <c>C:\Program Files\WindowsApps\&lt;version&gt;\</c>, a path that
-/// changes on every update and that the user cannot even list, so it would silently break after
-/// the first upgrade.
+/// Packaged (MSIX, the shipping channel): the manifest's <c>windows.startupTask</c> through the
+/// <see cref="StartupTask"/> API. A Run key would point into
+/// <c>C:\Program Files\WindowsApps\&lt;version&gt;\</c>, a path that changes on every update and that
+/// the user cannot even list, so it would silently break after the first upgrade.
 /// </para>
 /// </remarks>
 public static class StartupRegistration

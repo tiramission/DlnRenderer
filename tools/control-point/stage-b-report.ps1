@@ -8,7 +8,7 @@
 #
 #   pwsh tools/control-point/stage-b-report.ps1
 #   pwsh tools/control-point/stage-b-report.ps1 -LogPath "$env:LOCALAPPDATA\DlnRenderer\logs\service-20261021.log"
-#   pwsh tools/control-point/stage-b-report.ps1 -OutputPath docs/stage-b-evidence.md
+#   pwsh tools/control-point/stage-b-report.ps1 -OutputPath artifacts/stage-b-evidence.md
 #
 # Loopback clients are reported separately. They prove protocol behaviour but they are this
 # machine's own scripts, not a third-party control point.

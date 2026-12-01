@@ -4,8 +4,8 @@
 
 .DESCRIPTION
   A release nobody can check is a release nobody should install. This script records every file
-  in a built distribution (portable folder or MSIX output) with its hash, plus the facts that make
-  the build identifiable: product version, libmpv fingerprint, and the git commit it came from.
+  in a built distribution with its hash, plus the facts that make the build identifiable: product
+  version, libmpv fingerprint, and the git commit it came from.
 
   Two files are written next to the artifacts:
     SHA256SUMS.txt         "<hash>  <relative path>" for every file, sorted, LF endings, so
@@ -16,19 +16,19 @@
   be used in CI after a download.
 
 .PARAMETER Path
-  Release folder (default dist/DlnRenderer) or a single file such as dist/msix/*.msix.
+  Release folder (default dist/msix) or a single file such as dist/msix/*.msix.
 
 .PARAMETER Verify
   Compare against the existing SHA256SUMS.txt instead of writing it.
 
 .EXAMPLE
   pwsh tools/package/hash-release.ps1
-  pwsh tools/package/hash-release.ps1 -Path dist/msix
+  pwsh tools/package/hash-release.ps1 -Path dist/msix/DlnRenderer-x64.msix
   pwsh tools/package/hash-release.ps1 -Verify
 #>
 [CmdletBinding()]
 param(
-    [string]$Path = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'dist\DlnRenderer'),
+    [string]$Path = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'dist\msix'),
     [switch]$Verify
 )
 
@@ -111,6 +111,18 @@ $commit = ''
 try { $commit = (& git -C $repoRoot rev-parse --short HEAD 2>$null) } catch { $commit = '' }
 
 $libmpv = $entries | Where-Object RelativePath -eq 'libmpv-2.dll' | Select-Object -First 1
+
+# A single-file target (the .msix) has no libmpv entry of its own, so the fingerprint is read from
+# the reviewed build in the repository. Without it the manifest for a package release would say
+# nothing about which libmpv went into it, which is the one native dependency a user may want to
+# trace back to a source build (GPL, docs/licenses.md).
+if (-not $libmpv) {
+    $vendored = Join-Path $repoRoot 'src\DlnRenderer.Player\native\x64\libmpv-2.dll'
+    if (Test-Path -LiteralPath $vendored) {
+        $libmpv = [pscustomobject]@{ RelativePath = 'libmpv-2.dll'; Sha256 = (Get-Sha256 $vendored) }
+    }
+}
+
 $manifest = [ordered]@{
     product        = 'DlnRenderer'
     version        = $version

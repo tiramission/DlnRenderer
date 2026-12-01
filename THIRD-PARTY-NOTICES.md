@@ -1,6 +1,6 @@
 # 第三方组件与许可证声明
 
-本文件随 DlnRenderer 的每个分发包一起提供（绿色包与 MSIX 包内均有副本），说明包内第三方
+本文件随 DlnRenderer 的每个分发包一起提供（MSIX 包内有副本），说明包内第三方
 组件的来源、许可证与获取对应源码的方式。
 
 - 仓库：[tiramission/DlnRenderer](https://github.com/tiramission/DlnRenderer)

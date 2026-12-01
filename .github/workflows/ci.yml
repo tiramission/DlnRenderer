@@ -75,8 +75,8 @@ jobs:
       # WinUI/AppSDK build honors without the R2R runtime package. A Release build here tried the
       # ReadyToRun optimization step during `dotnet build` - ReadyToRun is a publish property, but
       # the packaging target applies it to the build too - and failed on the runner with "a valid
-      # runtime package was not found". The Release publish path that produces a shippable binary
-      # is exercised by tools/package/build-dist.ps1, which passes an explicit -r win-x64. The
+      # runtime package was not found". The Release publish path that produces the shippable binary
+      # is exercised by tools/package/build-msix.ps1, which passes an explicit -a x64. The
       # fetched libmpv lands in the Player project, so the build runs without the
       # WarnWhenLibmpvMissing warning that a DLL-less runner would emit.
       - name: Build

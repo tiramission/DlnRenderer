@@ -1,30 +1,41 @@
 name: Release
 
-# Builds the two shipping channels (portable folder + per-user MSIX) and publishes them as a
-# GitHub Release. Manual only: a release is a deliberate act, not a side effect of a push.
+# Builds the per-user MSIX and publishes a GitHub Release. Fully automatic: the version comes from
+# Directory.Build.props, the prose comes from CHANGELOG.md, and the tag is created by this workflow.
+# Nothing about a release is typed into the GitHub web UI.
+#
+# Trigger it after bumping <Version> in Directory.Build.props and adding the matching entry to
+# CHANGELOG.md. Everything else - the tag, the MSIX, the hashes, the notes - is produced here, so a
+# release cannot drift from what the repository declares.
 #
 # dist/ is gitignored because it carries libmpv, so nothing built here can be committed: the
 # release assets ARE the artifact. docs/packaging.md explains what each one is for.
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Version to release, e.g. 0.1.0 (must match <Version> in Directory.Build.props)'
-        required: true
-        type: string
       publish:
         description: 'Create the GitHub Release (off = build and keep workflow artifacts only)'
         required: true
         type: boolean
-        default: false
+        default: true
       prerelease:
         description: 'Mark the release as a pre-release'
         required: true
         type: boolean
-        default: true
+        default: false
+      dry_run:
+        description: 'Print the release notes and stop before touching the repository'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
-  contents: write # create the release and upload assets
+  contents: write # create the tag and the release, upload assets
+
+concurrency:
+  # Two releases racing would both try to create the same tag. Queue them instead.
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -34,6 +45,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # The tag is created from this working tree, so it needs the full history and the
+          # credentials to push. fetch-depth 0 also lets the CHANGELOG link compare work.
+          fetch-depth: 0
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v5
@@ -47,28 +62,61 @@ jobs:
           Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -ErrorAction SilentlyContinue |
               Select-Object -ExpandProperty Name
 
-      # The tag, the assembly version and the MSIX identity must agree, or Windows treats an
-      # upgrade as a different product. Directory.Build.props is the single source of truth, so a
-      # release whose version the repository does not declare is refused here rather than found
-      # later by a user whose install fails to upgrade.
-      - name: Verify the version matches the repository
+      # The version is read, never typed. Three places have to agree and all three are checked
+      # against the same source of truth: the assembly version, the MSIX identity (which Windows
+      # compares on upgrade) and the CHANGELOG entry that becomes the release notes.
+      - name: Read and verify the version
         shell: pwsh
         run: |
-          $version = '${{ inputs.version }}'
-          $declared = ([regex]::Match((Get-Content Directory.Build.props -Raw), '<Version>([^<]+)</Version>')).Groups[1].Value
-          if ($declared -ne $version) {
-              throw "input version '$version' does not match Directory.Build.props ($declared). Bump the version first."
-          }
+          $version = ([regex]::Match((Get-Content Directory.Build.props -Raw), '<Version>([^<]+)</Version>')).Groups[1].Value
+          if (-not $version) { throw 'Directory.Build.props declares no <Version>.' }
+          Write-Host "version $version"
 
-          # The MSIX identity carries a four-part version, and Windows compares it on upgrade:
-          # a package whose identity did not move refuses to replace the previous one.
+          # The MSIX identity carries a four-part version. A package whose identity did not move
+          # refuses to replace the previous one, so a mismatch here ships an un-upgradable release.
           $manifest = Get-Content 'src/DlnRenderer.App/Package.appxmanifest' -Raw
           $msixVersion = ([regex]::Match($manifest, 'Identity[\s\S]*?Version="([^"]+)"')).Groups[1].Value
           $expectedMsix = "$version.0"
           if ($msixVersion -ne $expectedMsix) {
-              throw "Package.appxmanifest declares $msixVersion but $version implies $expectedMsix. Update the manifest so the MSIX identity matches the release."
+              throw "Package.appxmanifest declares $msixVersion but $version implies $expectedMsix. Update the manifest so the MSIX identity matches."
           }
-          Write-Host "version $declared confirmed (MSIX identity $msixVersion)"
+
+          # The tag must not exist yet. Re-running a published version would either fail at
+          # 'gh release create' or, worse, silently skip the release and leave a tag pointing at
+          # an older commit.
+          $tag = "v$version"
+          $existing = & git tag --list $tag
+          if ($existing) {
+              throw "tag $tag already exists. Bump <Version> in Directory.Build.props instead of re-releasing."
+          }
+
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      # The CHANGELOG entry is the release notes. A version without an entry would publish an empty
+      # release page, and an entry nobody can find is how "what changed?" becomes unanswerable.
+      - name: Extract the CHANGELOG entry
+        shell: pwsh
+        run: |
+          $version = $env:VERSION
+          $changelog = Get-Content 'CHANGELOG.md' -Raw -Encoding utf8
+
+          # Match '## [<version>] - <date>' up to the next '## [' heading. The version is escaped
+          # because dots are regex wildcards and 0.4.1 must not match 0x4y1.
+          $escaped = [regex]::Escape($version)
+          $pattern = "(?ms)^## \[$escaped\][^\n]*\n(.*?)(?=^## \[|\z)"
+          $match = [regex]::Match($changelog, $pattern)
+          if (-not $match.Success) {
+              throw "CHANGELOG.md has no '## [$version]' section. Add one before releasing - it becomes the release notes."
+          }
+
+          $body = $match.Groups[1].Value.Trim()
+          if (-not $body) {
+              throw "the CHANGELOG entry for $version is empty. A release with no described changes is not worth shipping."
+          }
+
+          [IO.File]::WriteAllText("$PWD\changelog-entry.md", $body + "`n", (New-Object System.Text.UTF8Encoding($false)))
+          Write-Host "CHANGELOG entry: $($body -split "`n").Count lines"
 
       # Two native inputs, both provisioned rather than assumed. fetch-libmpv.ps1 verifies the
       # release archive and then the DLL by hash; 7z is what extracts it.
@@ -161,31 +209,26 @@ jobs:
           Write-Host "signing certificate: $($private.Thumbprint), valid to $($private.NotAfter.ToString('u'))"
           "PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Build the portable distribution
-        shell: pwsh
-        run: ./tools/package/build-dist.ps1
-
       - name: Build and verify the MSIX
         shell: pwsh
         run: ./tools/package/build-msix.ps1 -Cert $env:PFX
 
-      # A release nobody can check is a release nobody should install: a hash for every file in
-      # the portable folder, plus a manifest naming the commit and the libmpv fingerprint.
+      # A hash for the package, plus a manifest naming the commit and the libmpv fingerprint: a
+      # release nobody can check is a release nobody should install.
       - name: Write hashes and the release manifest
         shell: pwsh
-        run: ./tools/package/hash-release.ps1
+        run: ./tools/package/hash-release.ps1 -Path dist/msix/DlnRenderer-x64.msix
 
-      # Zip with the folder name inside, so extracting into Program Files behaves exactly like the
-      # folder build-dist.ps1 produced.
+      # Assemble the assets: the package plus the manifest that names the commit and the libmpv
+      # fingerprint. The certificate is added by the next step, which also proves it is the one
+      # that actually signed this package.
       - name: Assemble the release assets
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/assets | Out-Null
-          $version = '${{ inputs.version }}'
-          Compress-Archive -Path dist/DlnRenderer -DestinationPath "dist/assets/DlnRenderer-$version-win-x64.zip" -CompressionLevel Optimal
-          Copy-Item dist/DlnRenderer/SHA256SUMS.txt     'dist/assets/SHA256SUMS-portable.txt'
-          Copy-Item dist/DlnRenderer/release-manifest.json 'dist/assets/release-manifest.json'
-          Copy-Item dist/msix/DlnRenderer-x64.msix      "dist/assets/DlnRenderer-$version-win-x64.msix"
+          $version = $env:VERSION
+          Copy-Item dist/msix/DlnRenderer-x64.msix  "dist/assets/DlnRenderer-$version-win-x64.msix"
+          Copy-Item dist/msix/release-manifest.json 'dist/assets/release-manifest.json'
           Get-ChildItem dist/assets | Format-Table Name, Length
 
       # The public certificate ships next to the package: a sideloaded MSIX needs its publisher
@@ -226,57 +269,76 @@ jobs:
           Get-Content SHA256SUMS-assets.txt
           Pop-Location
 
-      # v6 is the first upload-artifact tag that targets node24 (v4 and v5 both declare node20 and
-      # are forced onto node24 with a deprecation annotation on every run). Checked against the
-      # tag's action.yml, not assumed from the major version.
-      - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v6
-        with:
-          name: DlnRenderer-${{ inputs.version }}
-          path: dist/assets/*
-          if-no-files-found: error
-
-      # The prose lives in tools/package/release-notes.template.md, not in a here-string here.
-      # A previous version built the notes inside a PowerShell here-string, where doubled
-      # backticks are literal: every inline `code` span rendered as ``code`` and every fenced
-      # block collapsed. A markdown file cannot be mangled by the shell that reads it.
-      - name: Write the release notes
+      # The prose lives in a markdown file, not in a here-string: a previous version built the
+      # notes inline, where doubled backticks are literal - every inline `code` span rendered as
+      # ``code`` and every fenced block collapsed. A markdown file cannot be mangled by the shell
+      # that reads it.
+      #
+      # Order: what changed (CHANGELOG) -> how to install and upgrade (template). The changelog is
+      # the part that differs per release and is what a returning user looks for first.
+      - name: Compose the release notes
         shell: pwsh
         run: |
-          $template = Get-Content 'tools/package/release-notes.template.md' -Raw
-          $sums = (Get-Content 'dist/assets/SHA256SUMS-assets.txt' -Raw).TrimEnd()
-          $notes = $template.Replace('{{VERSION}}', '${{ inputs.version }}').Replace('{{SUMS}}', $sums)
+          $template = Get-Content 'tools/package/release-notes.template.md' -Raw -Encoding utf8
+          $sums = (Get-Content 'dist/assets/SHA256SUMS-assets.txt' -Raw -Encoding utf8).TrimEnd()
+          $entry = (Get-Content 'changelog-entry.md' -Raw -Encoding utf8).TrimEnd()
+
+          $body = $template.
+              Replace('{{VERSION}}', $env:VERSION).
+              Replace('{{CHANGELOG}}', $entry).
+              Replace('{{SUMS}}', $sums)
 
           # A leftover placeholder means the template changed and this step was not updated; a
           # release page showing "{{VERSION}}" is exactly the kind of thing nobody notices.
-          if ($notes -match '\{\{[A-Z]+\}\}') {
+          if ($body -match '\{\{[A-Z]+\}\}') {
               throw "unfilled placeholder in the release notes: $($Matches[0])"
           }
 
-          [IO.File]::WriteAllText("$(Resolve-Path dist/assets)\RELEASE-NOTES.md", $notes, (New-Object System.Text.UTF8Encoding($false)))
-          Write-Host "release notes: $((Get-Content 'dist/assets/RELEASE-NOTES.md').Count) lines"
+          [IO.File]::WriteAllText("$PWD\dist\assets\RELEASE-NOTES.md", $body, (New-Object System.Text.UTF8Encoding($false)))
+          Write-Host "release notes: $(($body -split "`n").Count) lines"
+          Write-Host '---'
+          Get-Content 'dist/assets/RELEASE-NOTES.md'
 
-      - name: Upload release notes
+      - name: Upload workflow artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: DlnRenderer-${{ inputs.version }}-notes
-          path: dist/assets/RELEASE-NOTES.md
+          name: DlnRenderer-${{ env.VERSION }}
+          path: |
+            dist/assets/*
+            dist/assets/RELEASE-NOTES.md
           if-no-files-found: error
 
+      # Everything above is reversible; this is the first step that changes the repository, so the
+      # dry run stops right before it.
+      - name: Create the tag
+        if: inputs.dry_run == false
+        shell: pwsh
+        run: |
+          git config user.name  'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          # An annotated tag carries the release commit and a message, so `git describe` and the
+          # GitHub UI both show what it points at.
+          git tag -a $env:TAG -m "DlnRenderer $env:VERSION"
+          git push origin $env:TAG
+          if ($LASTEXITCODE -ne 0) { throw "failed to push tag $env:TAG" }
+
       - name: Create the GitHub Release
-        if: inputs.publish
+        if: inputs.publish && inputs.dry_run == false
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v${{ inputs.version }}"
           $files = Get-ChildItem 'dist/assets' -File |
               Where-Object { $_.Name -ne 'RELEASE-NOTES.md' } |
               ForEach-Object { $_.FullName }
           if (-not $files) { throw 'no assets to upload' }
-          $releaseArgs = @('release', 'create', $tag, '--title', "DlnRenderer ${{ inputs.version }}",
-              '--notes-file', 'dist/assets/RELEASE-NOTES.md', '--target', '${{ github.sha }}')
+
+          $releaseArgs = @('release', 'create', $env:TAG,
+              '--title', "DlnRenderer $env:VERSION",
+              '--notes-file', 'dist/assets/RELEASE-NOTES.md',
+              '--target', $env:GITHUB_SHA)
           if ('${{ inputs.prerelease }}' -eq 'true') { $releaseArgs += '--prerelease' }
+
           gh @releaseArgs @files
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
-          gh release view $tag
+          gh release view $env:TAG

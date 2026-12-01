@@ -1,9 +1,9 @@
 # 依赖与许可证清单
 
-状态：**许可证已确定（阶段 F）**。本项目采用 **GPL-2.0-or-later**，见仓库根目录 `LICENSE`。
+状态：**许可证已确定**。本项目采用 **GPL-2.0-or-later**，见仓库根目录 `LICENSE`。
 分发包内的第三方组件声明见 [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md)。
 
-决策与理由记录在 [`docs/architecture.md`](architecture.md) §17.1。
+决策与理由记录在 [`architecture.md`](architecture.md) §11.1。
 
 ## 1. 托管依赖
 
@@ -89,7 +89,7 @@ LGPL 义务（对比 libmpv 的 GPL）：动态加载使用方需提供 LGPL 全
 
 ## 4. 分发前必须补齐 → 已完成的清单
 
-阶段 F 的结论是走 GPL 路线，因此对应义务逐项落实如下（原清单见 ROADMAP 阶段 F）：
+许可证结论是走 GPL 路线，因此对应义务逐项落实如下：
 
 | # | 义务 | 状态 | 落实位置 |
 | --- | --- | --- | --- |
@@ -99,17 +99,16 @@ LGPL 义务（对比 libmpv 的 GPL）：动态加载使用方需提供 LGPL 全
 | 4 | 说明 `Microsoft.Windows.SDK.BuildTools` 仅用于构建、不随应用分发 | ✅ | `THIRD-PARTY-NOTICES.md` §4、本文件 §1 |
 | 5 | 提供 `THIRD-PARTY-NOTICES` 文件（仓库内曾缺失） | ✅ | `THIRD-PARTY-NOTICES.md`，并随 `dist/` 与 MSIX 包分发 |
 | 6 | 项目自身 `LICENSE`（曾缺失，等同于"保留所有权利"） | ✅ | 根目录 `LICENSE`，GPL-2.0-or-later |
-| 7 | 分发包内含法律文件（不能只在仓库里） | ✅ | `build-dist.ps1` / `build-msix.ps1` 复制 `LICENSE`、`LICENSES/`、`THIRD-PARTY-NOTICES.md` 并校验存在 |
+| 7 | 分发包内含法律文件（不能只在仓库里） | ✅ | `build-msix.ps1` 复制 `LICENSE`、`LICENSES/`、`THIRD-PARTY-NOTICES.md` 并校验存在 |
 | 8 | 发布产物的哈希清单，可校验 | ✅ | `tools/package/hash-release.ps1`（生成/校验 `SHA256SUMS.txt`） |
 | 9 | 构建可重复的自动化检查（CI） | ✅ | `.github/workflows/ci.yml`：restore/build/test |
 
 **遗留缺口**（不阻塞"可分发"，但对外发布前应补）：见 `THIRD-PARTY-NOTICES.md` §8——
 VapourSynth / Lua / bzip2 三项未取到上游 LICENSE 文件；正式代码签名证书未获取（F5 的签名
-部分，见 `docs/packaging.md`）。
+部分，见 [`packaging.md`](packaging.md)）。
 
 ## 5. 如果将来改走 LGPL
 
-不是"换个 DLL"那么简单，重开条件与代价写在 `docs/architecture.md` §17.3。要点：需要
-`-Dgpl=false` 的 libmpv 构建（上游不提供 Windows 预编译产物，需自行交叉编译），按阶段 D
-的方法重新测量格式矩阵（x264/x265 编解码不可用），并保留构建脚本与源码归档以证明其
+不是"换个 DLL"那么简单，重开条件与代价写在 [`architecture.md`](architecture.md) §11.3。要点：需要
+`-Dgpl=false` 的 libmpv 构建（上游不提供 Windows 预编译产物，需自行交叉编译），按同样的方法重新测量格式矩阵（x264/x265 编解码不可用），并保留构建脚本与源码归档以证明其
 确实是 LGPL 构建。

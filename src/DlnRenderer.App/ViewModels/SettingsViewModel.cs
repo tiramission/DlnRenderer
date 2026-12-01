@@ -302,7 +302,7 @@ public sealed class SettingsViewModel : ObservableObject
         && (App.Firewall.Exposure.NeedsAttention || !App.Firewall.Exposure.IsKnown);
 
     /// <summary>Which deployment shape is running; the settings that apply differ between them.</summary>
-    public string DeploymentText => StartupRegistration.IsPackaged ? "MSIX 用户级包" : "绿色包 / 开发运行";
+    public string DeploymentText => StartupRegistration.IsPackaged ? "MSIX 用户级包" : "开发运行（未打包）";
 
     public string VersionText
     {
