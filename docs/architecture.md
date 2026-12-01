@@ -90,26 +90,37 @@ winapp new --template winui-mvvm --name DlnRenderer --output src/DlnRenderer.App
 
 | 项目 | 职责 | 依赖 |
 | --- | --- | --- |
-| `DlnRenderer.App` | WinUI 3 界面：状态展示、设置、托盘、IPC 客户端。**不持有播放器，不承载视频** | Core |
-| `DlnRenderer.Core` | 领域模型、播放状态机、`IMediaPlayer`、IPC 契约、设置、防火墙判定 | 无（不引用 WinUI 或 native） |
+| `DlnRenderer.App` | WinUI 3 界面 + 渲染器宿主：状态展示、设置、托盘，持有播放器与视频窗口 | Core, Service |
+| `DlnRenderer.Core` | 领域模型、播放状态机、`IMediaPlayer`、`VideoTarget`、设置、防火墙判定 | 无（不引用 WinUI 或 native） |
 | `DlnRenderer.Dlna` | SSDP、HTTP、SOAP、AVTransport、ConnectionManager、RenderingControl、GENA、DIDL | Core |
 | `DlnRenderer.Player` | `MpvPlayer`（P/Invoke libmpv）与 `VlcPlayer`（LibVLCSharp），实现 `IMediaPlayer` | Core |
-| `DlnRenderer.Service` | 后台进程：播放会话、DLNA 宿主、IPC 服务端、原生视频窗口 | Core, Dlna, Player |
+| `DlnRenderer.Service` | 类库：播放会话、DLNA 宿主、原生视频窗口（不是可执行文件） | Core, Dlna, Player |
 
 `Core` 不反向依赖任何上层。协议层不引用原生播放器，因此可以脱离 libmpv 测试。
 
 ### 2.1 进程职责
 
-`DlnRenderer.Service.exe` 是常驻后台进程，持有播放器与视频窗口。`DlnRenderer.App` 只做展示与
-IPC 控制。理由：AGENTS.md 要求「UI 退出不应导致服务停止，服务负责播放引擎协调」。若视频仍渲染在
-UI 进程里，关闭窗口就必然中断画面，两种要求无法同时成立。
+**只有一个进程。** `DlnRenderer.App` 持有播放器、视频窗口与 DLNA 宿主；`DlnRenderer.Service` 是
+它引用的类库，不是可执行文件。
 
-实测：关闭 UI 后服务仍存活、仍可被发现与描述；重新打开 UI 会**复用**同一服务实例。
+曾经拆成两个进程，理由是「UI 退出不应导致播放停止」。但关闭窗口只是 `Hide()`（托盘图标拥有
+进程），UI 并没有退出，所以那条理由从未真正需要第二个进程。代价却很实在：
+
+- 几何契约：UI 算好舞台矩形，通过 IPC 告诉服务端，服务端再跨进程 `SetParent` 嵌进 UI 窗口。
+  近期的全屏不覆盖、嵌入错位都源于此。
+- 状态双写：两边各持一份播放状态，靠快照同步。
+- IPC 层本身：协议、帧、服务端、客户端共约 1100 行，外加一份协议文档。
+- 生命周期：MSIX 升级后旧服务进程可能残留，需要手动重启。
+
+合并后 `SetParent` 变成同进程调用，`VideoTarget` 不再需要跨进程协商 DPI，UI 直接订阅会话的
+状态事件。视频窗口仍是**独立原生 HWND**（见 §4.3 为何不用 XAML 渲染），但它在同一个进程里。
+
+取舍：失去崩溃隔离（原生解码器段错误会带走整个应用），且无法单独重启渲染器。两者均已接受。
 
 ### 2.2 状态机是唯一状态源
 
 `PlaybackStateMachine` 守卫所有状态转换，`PlaybackStateRules` 显式列出合法转换表。
-同一份 `PlaybackStatus` 同时驱动 IPC 快照、GENA 事件与 UI 显示，三者不会互相矛盾。
+同一份 `PlaybackStatus` 同时驱动 GENA 事件与 UI 显示，两者不会互相矛盾。
 
 设计取舍：
 
@@ -252,25 +263,16 @@ native DLL。
    - **未设置媒体时的 `Play`/`Pause`/`Seek` 不报错**：客户端会在 `SetAVTransportURI` 之前恢复进度、
      续播上次会话，报 `701` 等于让手机立刻显示投屏失败。实现是记日志后忽略。
    - 但所有 `Get*` 的返回值仍来自播放器实时快照 —— 命令被宽容了，状态没有被伪装。
-   - IPC 侧同样不伪装：无媒体时 `Play` 返回失败，而不是"成功但状态仍是 Stopped"。
+   - 界面侧同样不伪装：无媒体时 `Play` 返回失败，而不是"成功但状态仍是 Stopped"。
 3. **`Stop` 保留当前 URI**（符合 AVTransport 语义），因此 `Play` 需要检测"有 URI 但播放器已卸载"并重新加载。
    这是实测发现的真实缺陷：直接 `Play` 会成功返回，但 mpv 里没有任何媒体。
 4. **按网卡给出 LOCATION。**
    每个 SSDP socket 都用自己的本地地址生成 `LOCATION`，HTTP 绑定 `0.0.0.0` 接收所有网卡。
    实测发现本机存在 `198.18.0.1`（VPN/隧道保留段），若被选中，局域网控制端无法访问其描述 URL；
    已在网卡选择中排除 `198.18.0.0/15`、`169.254.0.0/16`、`Tunnel` 类型，并优先以太网/Wi-Fi。
-5. **命名管道缓冲必须显式设置。**
-   `PipeOptions.Asynchronous` 的默认缓冲区很小；服务端推送快照与客户端下发命令同时发生时，
-   两个方向都会被填满并互相等待，表现为 IPC 测试挂起。服务端统一使用
-   `IpcProtocol.PipeBufferBytes`（256 KiB）。
-6. **IPC 安全**：`PipeOptions.CurrentUserOnly`，只允许当前用户连接；消息带版本、请求 ID、
-   4 字节长度前缀、64 KiB 上限与 30 s 读超时。
 
-完整契约（消息形状、命令表、版本协商、`VideoTarget` 字段语义、排查日志行）见
-[`ipc-protocol.md`](ipc-protocol.md)。这里只记一条容易重犯的运维约束：**UI 与服务是两个可执行文件，
-必须同版本**。旧服务会静默忽略不认识的字段（如 `VideoTarget.Enabled`），于是"已修好的缺陷看起来没修好"；
-线协议版本不匹配会被明确拒绝，快照里的 `ServiceBuild` 让界面主动报"版本不一致"，但两者都只能靠重启
-后台服务解决。
+早期版本还有两条 IPC 相关的条目（命名管道缓冲区、`PipeOptions.CurrentUserOnly`），它们随 IPC 层
+一并删除。HTTP 端口固定为 18090：描述 URL 必须跨重启保持一致，否则防火墙规则与控制端缓存都会失效。
 
 ---
 
@@ -333,7 +335,7 @@ BubbleUPnP 的设备列表为空，视频 App 的「投屏」列表里也没有 
   传主机字节序会报 `AddressNotAvailable`）。
 - 网卡排序优先有默认网关的接口，避免选中 Hyper-V/WSL 虚拟网卡作为 `LOCATION`。
 - 服务默认使用固定端口 18090（而非每次随机），便于防火墙规则与客户端缓存。
-- IPC 命名管道缓冲区显式设置，修复服务端推送与客户端请求并发时的双向写死锁。
+- 视频窗口与 XAML 的层级关系：子窗口永远画在父窗口内容之上，这一点不随进程合并而改变。
 - 无媒体时的 `Play`/`Pause`/`Seek` 明确失败，不再伪装成功。
 
 ### 6.4 回归测试
@@ -344,7 +346,7 @@ BubbleUPnP 的设备列表为空，视频 App 的「投屏」列表里也没有 
 | `DeviceDescriptionDiscoveryTests` | XML 声明、`X_DLNADOC`、相对服务 URL 及解析结果、三服务顺序、RenderingControl SCPD |
 | `ConnectionManagerProtocolInfoTests` | sink 列表非通配、覆盖 mp4/mkv/mp3/flac/avi/ts、含 `DLNA.ORG_PN`、条目均为 http-get |
 
-并保留原有 AVTransport / Player / IPC 测试。
+并保留原有 AVTransport / Player 测试。
 
 ### 6.5 验证方法（可复现）
 
@@ -374,7 +376,7 @@ WinUI 进程完全不参与——UI 关闭后窗口与播放继续工作，这�
 
 ```
 mpv 状态事件 ──► VideoWindowPolicy（纯策略，可测）
-DLNA/IPC 命令 ─►        │
+DLNA 命令 ─►             │
                         ▼
               VideoPresenter（自带 STA 线程）
                  ├─ 显示器选择 FullscreenGeometry（纯几何，可测）
@@ -449,12 +451,11 @@ DLNA/IPC 命令 ─►        │
 | `Fullscreen`（默认） | 无边框全屏覆盖一块显示器，置顶。界面关到托盘后继续播出。 |
 | `Embedded` | 画面接管**窗口内容区**（导航栏右侧、标题栏下方）的舞台，控制由舞台下方的常驻控制坞提供。 |
 
-**契约**：UI 通过 IPC `SetVideoTarget` 上报 `{mode, hostWindow, x, y, w, h, enabled, cornerRadius}`，
-坐标是**物理像素、相对主窗口客户区**。只有 UI 知道自己的 DPI、布局和标题栏高度，
-把窗口位置从契约里去掉之后，服务端不需要在用户拖动窗口时做任何坐标换算。
+**契约**：页面构造 `VideoTarget` `{mode, hostWindow, x, y, w, h, enabled, cornerRadius}` 并直接交给
+会话对象（同进程，不再经过 IPC）。坐标是**物理像素、相对主窗口客户区**。只有页面知道自己的 DPI、
+布局和标题栏高度，所以坐标换算在页面侧完成。
 
-字段语义（尤其 `enabled` 与"没有 host"的区别）、版本协商与排查日志见
-[`docs/ipc-protocol.md`](ipc-protocol.md) §5、§7。
+字段语义（尤其 `enabled` 与"没有 host"的区别）见 `VideoTarget` 的注释。
 
 **矩形来源**：取**舞台自身的 bounds**（`TransformToVisual(null)`）——它天然排除标题栏、导航栏、
 状态栏和控制坞，布局怎么变都不用页面去理解窗口结构。标题栏与导航栏仍然可用，所以投屏途中
@@ -531,7 +532,7 @@ host 窗口有问题，让用户看见画面并去排查比黑屏好。
 - 离开播放页时上报 `Enabled=false` 的目标，服务端**隐藏画面并保留会话**（不脱离、不换地方播）。
   挂起由 `MainWindow` 的导航事件发出，页面自己的 `Unloaded` 还会再发一次；两次内容一致，
   重复发送无害，但只有导航事件那一次是权威的——它不依赖框架的卸载/加载顺序。
-- IPC 客户端全部断开时服务端主动脱离：子窗口会随父窗口销毁，留着一个指向已销毁 HWND 的
+- 退出时先销毁会话再关窗口：子窗口会随父窗口销毁，留着一个指向已销毁 HWND 的
   播放器会把画面画进不存在的窗口。
 - 服务启动时先按设置里的模式初始化，host 与矩形等 UI 上报后补齐。
 
@@ -561,7 +562,7 @@ host 窗口有问题，让用户看见画面并去排查比黑屏好。
 - 只为托盘引入一个第三方依赖，但它填的是"WinUI 没有托盘"这个无法绕开的空洞。
 - 图标从磁盘加载（`AppContext.BaseDirectory/Assets/AppIcon.ico`），不走 `ms-appx:`：打包后的
   安装目录就是基目录，`.ico` 也正是因此才被作为 content 复制到输出。
-- 单击与双击都打开主窗口；退出应用走菜单项，它会先通过 IPC 停服务再退进程。
+- 单击与双击都打开主窗口；退出应用走菜单项，它会先释放渲染器再退进程。
 
 #### 版本兼容是硬约束
 
@@ -589,7 +590,7 @@ host 窗口有问题，让用户看见画面并去排查比黑屏好。
 RendererSession ──TransportEventRaised/RenderingEventRaised──► GenaEventing ──► NOTIFY
 ```
 
-事件源与 IPC 快照、UI 显示来自**同一个** `PlaybackStatus`，因此三者不会给出互相矛盾的状态。
+事件源与 UI 显示来自**同一个** `PlaybackStatus`，因此两者不会给出互相矛盾的状态。
 
 ### 8.2 事件变量
 
@@ -731,7 +732,7 @@ H.264/VP9/HEVC 10bit/AV1 → `d3d11va-copy`，VP8 → `nvdec-copy`，MPEG-2/MPEG
 ```text
 <安装目录>\                    MSIX: %ProgramFiles%\WindowsApps\DlnRenderer_<版本>_x64__<发布者ID>\
 ├── DlnRenderer.exe            WinUI 3 UI：窗口、托盘、设置页
-├── DlnRenderer.Service.exe    后台服务：SSDP、HTTP/SOAP、GENA、播放、IPC 服务端
+├── DlnRenderer.Service.dll    渲染器类库：SSDP、HTTP/SOAP、GENA、播放、视频窗口
 ├── libmpv-2.dll               只有服务进程加载它
 ├── libvlc\win-x64\            第二播放内核（libvlc + plugins）
 ├── Assets\                    窗口标题栏图标与托盘图标（运行时从磁盘加载）
@@ -773,17 +774,17 @@ UI 启动时按 `ServiceClient.ResolveServicePath()` 的优先级查找服务：
 
 ### 10.4 停止顺序（为什么不是 kill）
 
-正常退出（托盘「退出应用」、界面重连前的重启）先通过 IPC `Shutdown` 请求服务退出。硬杀会留下
+正常退出（托盘「退出应用」）先 `await RendererHost.DisposeAsync()`。硬杀会留下
 两个问题：SSDP socket 进入 `TIME_WAIT` 导致新起的副本短时间内无法重新加入多播组；视频窗口
 与 named pipe 由服务自己持有，异常退出不会释放干净。因此脚本顺序是：
-IPC 请求 → 等待退出 → 仅在仍存活时 `Stop-Process` → 进程消失后才动文件（否则 DLL 被锁）。
+等待播放器释放 → 仅在仍存活时 `Stop-Process` → 进程消失后才动文件（否则 DLL 被锁）。
 
 **升级时要停的恰恰是旧服务**，而旧服务不认识新的线协议版本。`stop-service.ps1` 因此按版本列表
 依次尝试（新的在前，已知旧版在后）——版本不匹配时服务端只回错误帧、不断连，所以同一条管道上
 可以试多个版本。实测：新服务返回 `service acknowledged shutdown (protocol 1.1)`，日志以
 `shutdown requested over ipc` → `service stopped` 收尾；走到 `Stop-Process` 即说明这条路断了。
 
-MSIX 升级没有停服钩子，所以跨协议版本升级后旧进程可能残留，需用户在设置页点"重启后台服务"。
+MSIX 升级没有停服钩子。单进程之后不再有"旧服务残留"问题：进程退出即全部结束。
 `stop-service.ps1` 保留为脚本化维护与排障入口（`verify-service.ps1 -Stop` 与手工排查都用它）。
 
 ## 11. 许可证与可复现发布
@@ -917,13 +918,11 @@ DLL 哈希），`choco install ffmpeg` 供应窗口测试生成素材所需的�
 - **内核徽标**：快照 `Engine` 字段 → 主页控制坞的 "播放内核 mpv（libmpv）/ VLC（libvlc）"
   文案；旧服务无字段时徽标隐藏。
 
-### 12.3 设置与 IPC 演进
+### 12.3 设置演进
 
 - `RendererSettings.PlaybackEngine`（枚举，默认 Mpv），`TryValidate` 拒绝越界值；设置页
-  "播放"卡片新增单选组，保存后提示需重启服务（与设备名同策略），复用现有"重启后台服务"按钮。
-- `RendererSnapshot.Engine`（`"mpv"`/`"vlc"`）为加法字段，协议版本保持 1.1：旧服务缺字段时
-  UI 隐藏徽标而非假设 mpv（见 `docs/ipc-protocol.md` §4）。
-- 服务启动参数同步增加 engine 读取（`ServiceStartupOptions.ApplySettings`）。
+  "播放"卡片新增单选组，保存后提示需重启播放器（与设备名同策略）。
+- 启动时按设置创建对应引擎，失败则启动失败而不是静默回退到另一个内核。
 
 ### 12.4 许可证与分发的增补
 

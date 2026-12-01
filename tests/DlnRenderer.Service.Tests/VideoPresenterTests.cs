@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DlnRenderer.Core.Models;
-using DlnRenderer.Core.Models;
 using DlnRenderer.Service.Hosting;
 
 namespace DlnRenderer.Service.Tests;

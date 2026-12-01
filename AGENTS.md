@@ -25,32 +25,21 @@
 ## 2. 架构约束
 
 ```text
-DlnRenderer.App        WinUI 3 界面：展示、设置、托盘、IPC 客户端。不持有播放器，不承载视频
-DlnRenderer.Core       领域模型、播放状态机、IMediaPlayer、IPC 契约、设置
+DlnRenderer.App        WinUI 3 界面 + 渲染器宿主：展示、设置、托盘，持有播放器与视频窗口
+DlnRenderer.Core       领域模型、播放状态机、IMediaPlayer、VideoTarget、设置
 DlnRenderer.Dlna       SSDP、HTTP、SOAP、AVTransport、ConnectionManager、RenderingControl、GENA、DIDL
 DlnRenderer.Player     MpvPlayer / VlcPlayer，实现 IMediaPlayer
-DlnRenderer.Service    后台进程：播放会话、DLNA 宿主、IPC 服务端、原生视频窗口
+DlnRenderer.Service    类库：播放会话、DLNA 宿主、原生视频窗口（由 App 引用，不是独立进程）
 ```
 
 依赖方向：`App → Core`；`Service → Core, Dlna, Player`；`Dlna → Core`；`Player → Core`。
 
 - **Core 不得反向依赖 UI、网络实现或 native 代码。**
 - 协议层不得引用原生播放器，否则无法脱离 libmpv 测试。
-- 播放器与视频窗口归服务进程。**UI 退出不得中断播放**，重新打开 UI 必须复用已有服务。
-- 同一份 `PlaybackStatus` 同时驱动 IPC 快照、GENA 事件与界面显示，三者不得各自维护状态。
+- 播放器与视频窗口在界面进程内，**不另起后台服务**。关闭窗口只隐藏，托盘常驻保证播放不中断。
+- 同一份 `PlaybackStatus` 同时驱动 GENA 事件与界面显示，两者不得各自维护状态。
+- 页面通过 `App.Session` 直接调用会话对象，不引入命令总线或消息层来模拟进程边界。
 
-## 3. IPC 约束
-
-Windows Named Pipes，`PipeOptions.CurrentUserOnly`。
-
-- 必带版本字段、请求 ID、4 字节长度前缀、消息大小上限、读超时。
-- 线协议版本不匹配时**必须明确拒绝**，不得宽容处理——旧服务静默忽略新字段会让"已修好的缺陷"
-  看起来没修好。快照带 build 号，界面据此提示"版本不一致"。
-- 未实现的命令必须返回不支持错误，**不得静默成功**。
-- 命令表与契约的单一来源是 `src/DlnRenderer.Core/Ipc/IpcProtocol.cs`，
-  语义说明见 `docs/ipc-protocol.md`。**不要在本文维护命令清单**——它会过期。
-
-播放状态模型必须区分：`Stopped` / `Playing` / `Paused` / `Buffering` / `Transitioning` / `Error`。
 
 ## 4. DLNA 协议约束
 
@@ -79,11 +68,13 @@ ConnectionManager 能力声明、事件通知、网络接口变化。
 
 ## 6. 生命周期与分发约束
 
-- 服务是 UI 在用户会话里拉起的**普通后台子进程**。
+- 渲染器在界面进程内，**不另起后台服务**。历史上曾拆成两个进程，理由（关闭窗口不中断播放）
+  已由托盘常驻满足，代价是几何契约、状态双写与整个 IPC 层。
 - **不要安装 Windows Service**：SCM 托管会落到 session 0，没有桌面，建不出 GPU 交换链，
-  投屏没有画面（已实测）。若确需，必须单独设计交互式会话、媒体输出、权限与安装卸载。
+  投屏没有画面（已实测）。
 - 分发形式只有一种：**用户级 MSIX**。不为兼容性额外维护第二套安装方式。
-- 停止服务必须先走 IPC `Shutdown`，不得直接 kill——硬杀会让 SSDP socket 进入 `TIME_WAIT`。
+- 退出时先 await `RendererHost.DisposeAsync()` 再关窗口，不得直接 kill——硬杀会让 SSDP socket
+  进入 `TIME_WAIT`。
 - 仅在必要时请求管理员权限。防火墙规则必须用途明确、可撤销，且只对专用/域网络开放。
 
 ## 7. 工作规则
@@ -100,8 +91,8 @@ ConnectionManager 能力声明、事件通知、网络接口变化。
 
 ## 8. 测试约束
 
-自动化测试必须覆盖：播放状态转换、IPC 消息解析与错误处理、DIDL-Lite 解析、SOAP 请求响应、
-SSDP 报文解析、MIME 与协议能力匹配、服务启停与 UI 重连、播放器初始化释放、HTTP 媒体播放。
+自动化测试必须覆盖：播放状态转换、DIDL-Lite 解析、SOAP 请求响应、
+SSDP 报文解析、MIME 与协议能力匹配、渲染器启停、播放器初始化释放、HTTP 媒体播放。
 
 **真机验收**必须用至少两个不同实现的真实控制端（如 VLC、BubbleUPnP），覆盖发现、视频、音乐、
 暂停恢复、停止、Seek、音量、元数据、网络中断恢复。

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using DlnRenderer.Core.Models;
-using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Settings;
 
 namespace DlnRenderer.Core.Tests;

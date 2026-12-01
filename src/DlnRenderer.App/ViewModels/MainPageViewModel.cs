@@ -28,7 +28,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private bool _disposed;
 
-    private string _serviceText = "正在连接后台服务…";
+    private string _serviceText = "正在启动渲染器…";
     private string _statusText = "待机";
     private string _detailText = "等待 DLNA 控制端推送媒体";
     private string _titleText = "未加载媒体";
@@ -81,7 +81,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             // The renderer is still starting, or failed to. The page shows that instead of binding
             // to nothing; Attach runs again once it exists.
             IsConnected = false;
-            ServiceText = "后台服务：正在启动…";
+            ServiceText = "渲染器：正在启动…";
             return;
         }
 
@@ -311,7 +311,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     {
         IsConnected = connected;
         ServiceBuildMismatch = false;
-        ServiceText = connected ? "后台服务：已连接" : "后台服务：未连接";
+        ServiceText = connected ? "渲染器：已连接" : "渲染器：未连接";
         OnPropertyChanged(nameof(ServiceSeverity));
         NotifyFirewallChanged();
     }
@@ -339,8 +339,8 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
 
         var deviceName = App.Settings.DeviceName;
         ServiceText = App.Renderer?.DiscoveryActive == true
-            ? $"后台服务：已连接 · 局域网发现已开启（{deviceName}）"
-            : $"后台服务：已连接 · 发现未开启（{deviceName}）";
+            ? $"渲染器：已连接 · 局域网发现已开启（{deviceName}）"
+            : $"渲染器：已连接 · 发现未开启（{deviceName}）";
 
         OnPropertyChanged(nameof(ServiceSeverity));
 
@@ -471,9 +471,9 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     public void ReportStartupFailure(string message)
     {
         IsConnected = false;
-        ServiceText = "后台服务：启动失败";
+        ServiceText = "渲染器：启动失败";
         OnPropertyChanged(nameof(ServiceSeverity));
-        ReportError($"后台服务启动失败：{message}");
+        ReportError($"渲染器启动失败：{message}");
     }
 
     private void ReportError(string message)

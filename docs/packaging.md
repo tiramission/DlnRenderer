@@ -4,7 +4,7 @@
 
 | 渠道 | 产物 | 安装方式 | 服务如何运行 | 状态 |
 | --- | --- | --- | --- | --- |
-| MSIX（用户级） | `dist/msix/DlnRenderer-x64.msix` | `winapp cert install`（一次性，管理员）+ `Add-AppxPackage`（**当前用户，无需提权**） | UI 在用户会话里拉起 `DlnRenderer.Service.exe` | 已验证（见 §6） |
+| MSIX（用户级） | `dist/msix/DlnRenderer-x64.msix` | `winapp cert install`（一次性，管理员）+ `Add-AppxPackage`（**当前用户，无需提权**） | 单进程，渲染器在 UI 内 | 已验证（见 §6） |
 
 ## 1. 决定
 
@@ -26,15 +26,14 @@
    成本是每次改动都要在两处回归。那套脚本的安装/升级/卸载三步实测记录已随脚本一并移除
    与 MSIX 的验收（§11）几乎不重叠。
 2. **绿色包的"干净升级"依赖提权脚本，而 MSIX 恰恰做不到这一点**——这不是绿色包的优势而是它的
-   唯一独有功能：`install.ps1` 先调 `stop-service.ps1` 停旧服务再覆盖文件。但这要求用户每次升级都
-   开管理员 PowerShell，与"桌面应用应该能自己升级"的预期相反；实际使用中用户会直接覆盖文件夹，
+   唯一独有功能：先停旧服务再覆盖文件。但这要求用户每次升级都开管理员 PowerShell，与"桌面应用应该能自己升级"的预期相反；实际使用中用户会直接覆盖文件夹，
    于是反而更容易留下旧服务进程。
 3. **MSIX 解决了绿色包解决不了的事**：系统级卸载入口、版本化安装目录、升级时旧目录不被复用、
    `startupTask` 由系统管理（用户可在"设置 → 应用 → 启动"里改）。
 4. **少一条渠道就少一类"文档说的和实际不一样"**：两条渠道的差异表（开机启动机制、框架依赖、
    数据目录、卸载入口）本身就是维护负担，而差异对用户没有价值——行为被刻意做成一致的。
 
-**保留的能力**：`stop-service.ps1`（干净停服，供脚本化维护与排障使用）、`firewall-rules.ps1`
+**保留的能力**：`firewall-rules.ps1`
 （手工兜底，见 §3）、`verify-service.ps1`（MSIX 体检）、`hash-release.ps1`、`stage-legal-files.ps1`、
 `verify-reproducible.ps1`。这些都不是"便携式渠道"专属。
 
@@ -77,7 +76,6 @@ SCM 托管的服务运行在 **session 0**，那里没有用户桌面，GPU 交�
 | --- | --- |
 | `tools/package/build-msix.ps1` | 发布 Service 再发布 App 到同一暂存目录 → 复制 libmpv 与 Assets → 暂存法律文件 → `winapp package` + 签名 → **解包回验** |
 | `tools/package/verify-service.ps1` | MSIX 体检：包已装、**无 SCM 服务**、清单含运行时依赖、UI 启动且不崩溃、服务在**用户会话**（非 session 0）、`description.xml` 可达 |
-| `tools/package/stop-service.ps1` | 通过 IPC `Shutdown` 干净停止服务（与托盘"退出应用"同一路径）。**按协议版本列表依次尝试**：它要停的往往是尚未升级的旧服务，而版本不匹配时服务端只回错误帧、不断连，所以同一条管道上可以试多个版本。升版时同步脚本里的版本列表 |
 | `tools/package/firewall-rules.ps1` | UDP 1900（SSDP）+ TCP 18090（描述/SOAP/GENA），限定专用/域网络。**手工兜底**：正常路径是设置页的一键放行，此脚本用于规则被手工删改、或界面读不出策略的机器 |
 | `tools/package/hash-release.ps1` | 为 `.msix`（或任意产物路径）生成/校验 `SHA256SUMS.txt` 与 `release-manifest.json` |
 | `tools/package/stage-legal-files.ps1` | 把 `LICENSE`、`LICENSES/`、`THIRD-PARTY-NOTICES.md` 写入暂存目录 |
@@ -92,12 +90,12 @@ SCM 托管的服务运行在 **session 0**，那里没有用户桌面，GPU 交�
 
 | 行为 | MSIX（用户级） |
 | --- | --- |
-| 服务生命周期 | UI 拉起；托盘"退出应用"时停；关窗后继续运行 |
+| 进程生命周期 | 启动即就绪；关窗后隐藏并继续运行；托盘"退出应用"时结束 |
 | 开机启动 | `windows.startupTask`（设置页开关；用户也可在"设置 → 应用 → 启动"改） |
 | 安装 | `Add-AppxPackage`（当前用户）；首次需信任证书（管理员一次） |
 | 安装位置 | `%ProgramFiles%\WindowsApps\DlnRenderer_<版本>_x64__<发布者ID>\`（受保护，用户不可写） |
 | 升级 | 提高版本号后 `Add-AppxPackage`（**同版本号内容不同会被拒绝**，见 §5）。**没有提权钩子停旧服务进程** |
-| 升级后 | 新 UI 拉起新服务，若失败需在设置页"重启后台服务"；旧进程可能残留，见 §5 |
+| 升级后 | 进程随安装退出，不再有残留；设置若需重新读取，在设置页点"重启播放器" |
 | 数据目录 | `%LOCALAPPDATA%\DlnRenderer`（未被虚拟化） |
 | 卸载 | "设置 → 应用 → 卸载" |
 
@@ -115,10 +113,8 @@ SCM 托管的服务运行在 **session 0**，那里没有用户桌面，GPU 交�
 - **依赖的 Windows App Runtime 必须已安装。** 清单声明了对 `Microsoft.WindowsAppRuntime.2 ≥ 2.7.0`
   的框架依赖；缺失时 `Add-AppxPackage` 会失败而不是装完再崩。干净机器上的行为**未验证**。
 - **服务不再开机即起**，只在用户登录后（启用开机启动时）或手动打开 UI 后可用。
-- **UI 与后台服务必须同版本，升级后要重启服务。** 两者是独立可执行文件：旧服务会静默忽略它不
-  认识的 IPC 字段（例如 `VideoTarget.Enabled`），线协议版本不匹配时则直接拒绝请求——表现为"修好
-  的缺陷又出现了"。MSIX 没有停服钩子，跨协议版本升级后旧进程会残留，界面会提示"版本不一致"，
-  需用户在设置页重启后台服务。契约与排查见 [`ipc-protocol.md`](ipc-protocol.md) §3、§6。
+- **设置改动需要重启播放器。** 设备名、播放内核、硬件解码在启动时读取；设置页的
+  "重启播放器"会就地释放并重建渲染器，窗口与托盘不受影响。
 - **"开机启动"未做重启实测。** `StartupTask` 的 API 路径编译通过，但没有真正注销/重启验证。
 - **正式代码签名。** 当前是**固定在仓库中**的 dev 证书（`tools/package/devcert.*`，
   指纹 `8781E2D1…`，有效期至 2027-10-22）；分发给其他机器仍需 CA 证书。
@@ -181,12 +177,6 @@ workflow 会校验 tag 与仓库一致，任一不符就拒绝发布：
 构建全部产物并打印说明，在创建 release 前停下，也不创建任何 tag。
 
 预发布不靠开关判断：版本号带连字符（如 `v0.5.0-beta.1`）自动标记为 pre-release。
-
-**若本版本包含 IPC 线协议版本变更**（`IpcProtocol.Version`），还要：
-
-- 同步 `tools/control-point/ipc-check.ps1` 的 `$protocolVersion` 与 `tools/package/stop-service.ps1`
-  的版本列表——两者自己拼消息，过期会让脚本命令全被拒绝；
-- 在 `CHANGELOG` 条目里写明"升级后需重启后台服务"，因为旧进程不会自己退出（§5）。
 
 ### 7.2 步骤
 

@@ -23,14 +23,15 @@
 - 设置页：设备名、开机启动、关闭窗口行为、硬件解码；保存到 `%LOCALAPPDATA%\DlnRenderer\settings.json`，服务启动时读取（命令行参数优先）
 - 「网络与发现」：读取本机防火墙策略判断 UDP 1900 / TCP 18090 是否被当前网络放行，缺失时一次 UAC 授权即可补齐；服务已连接但未放行时主页显示警告并可跳转
 - 主页 / 设置导航（`NavigationView`），控件带无障碍名称
-- 播放内核可选 **mpv（libmpv，默认）** 或 **VLC（libvlc）**，切换需重启后台服务；当前内核显示在控制坞与全屏控制条上
+- 播放内核可选 **mpv（libmpv，默认）** 或 **VLC（libvlc）**，切换需重启播放器；当前内核显示在控制坞上
 
-### 后台服务（`DlnRenderer.Service.exe`）
+### 渲染器（`DlnRenderer.Service` 类库）
 
-- 独立进程：SSDP 发现、HTTP/SOAP 控制、GENA 事件、播放、Named Pipe IPC 服务端
+渲染器是同一个进程里的类库，不是独立服务：SSDP 发现、HTTP/SOAP 控制、GENA 事件与播放都在
+界面进程内完成。
+
 - 两个播放内核（`MpvPlayer` / `VlcPlayer`）实现同一个 `IMediaPlayer`，画进同一个视频窗口
-- 视频在全屏置顶窗口中渲染，支持多显示器、DPI 感知、`Escape` 退出全屏
-- 仅当前用户可连接的 Named Pipe（`PipeOptions.CurrentUserOnly`）
+- 视频窗口是独立的原生 HWND，支持多显示器与 DPI 感知；显示方式决定它嵌进舞台还是覆盖一块屏幕
 
 ### 协议覆盖
 
@@ -105,7 +106,7 @@ pwsh tools/package/build-msix.ps1   # → dist/msix/DlnRenderer-x64.msix
 | **播放队列** | 单媒体模型，`NextURI` 恒为空 |
 | **网络接口变化的真实拔插验证** | 已监听 `NetworkAddressChanged` 并增量增删组播成员（单元测试覆盖），但没有真实拔插网线/切换 Wi-Fi 的验证记录 |
 | **防火墙放行** | 清单能力**不保证**创建入站规则，用户级安装也没有安装期提权钩子。设置页「网络与发现」会检查 UDP 1900 / TCP 18090 是否被当前网络放行，并提供一次 UAC 授权的一键添加（与 `tools/package/firewall-rules.ps1` 同名、同样只对专用/域网络开放的规则）；检测与脚本生成有单元测试覆盖，**真实 UAC 添加未在本机验证** |
-| **升级后需重启后台服务** | 界面与后台服务是两个可执行文件，必须同版本：旧服务会忽略新字段、拒绝新版号，表现为"修好的问题又出现"。升级后若界面提示"版本不一致"，在设置页点"重启后台服务"（见 [docs/ipc-protocol.md](docs/ipc-protocol.md) §6） |
+| **设置改了没生效** | 设备名、播放内核、硬件解码在启动时读取，改完要在设置页点"重启播放器" |
 
 ## 已知限制
 
@@ -149,20 +150,11 @@ dotnet test DlnRenderer.sln -c Debug
 
 ## 运行
 
-界面（会自动启动后台服务）：
-
 ```powershell
 winapp run src/DlnRenderer.App -c Debug
 ```
 
-只运行后台服务（无界面，仍可被 DLNA 控制端发现）：
-
-```powershell
-src\DlnRenderer.Service\bin\Debug\net10.0-windows\DlnRenderer.Service.exe
-```
-
-服务参数：`--http-port`、`--no-ssdp`、`--device-name`、`--listen-address`、`--log`、
-`--no-hwdec`、`--exit-after`。
+启动后自动监听 SSDP（UDP 1900）与 HTTP（TCP 18090），不需要额外步骤。
 
 清理开发包：
 
@@ -207,7 +199,6 @@ docs/                       架构、开发、测试、分发与许可证文档
 - [docs/packaging.md](docs/packaging.md) —— MSIX 打包、签名与发布流程
 - [docs/licenses.md](docs/licenses.md) —— 依赖与许可证清单
 - [docs/protocol.md](docs/protocol.md) —— DLNA/UPnP 协议面与客户端兼容性取舍
-- [docs/ipc-protocol.md](docs/ipc-protocol.md) —— 界面 ↔ 后台服务的命名管道协议
 - [docs/media-matrix.md](docs/media-matrix.md) —— 实测媒体格式矩阵
 - [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) —— 随包第三方组件声明
 

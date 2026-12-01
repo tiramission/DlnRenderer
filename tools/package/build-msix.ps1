@@ -119,7 +119,15 @@ else {
 #
 # One executable. The renderer is a library inside the app now, so there is no second publish and
 # nothing to stage by hand: whatever the app publishes is what the package contains.
+#
+# The staging folder is emptied first. 'dotnet publish -o' adds and overwrites but never removes, so
+# a file that dropped out of the project (the service executable, after the renderer became a
+# library) would otherwise stay in the folder and ride along into the package - which is exactly
+# how a "one process" build shipped a second executable.
 $publishDir = Join-Path $repoRoot "artifacts\msix\publish-$Arch"
+if (Test-Path -LiteralPath $publishDir) {
+    Remove-Item -LiteralPath $publishDir -Recurse -Force
+}
 
 Write-Step "publishing DlnRenderer.App ($Configuration, win-$Arch)"
 & dotnet publish $appProject `
@@ -308,7 +316,15 @@ if ($makeappx) {
     if ($missingInPackage) {
         throw "the package is missing files the app loads at runtime: $($missingInPackage -join ', ')"
     }
-    Write-Host "  package contents: ui, libmpv and app icon all present" -ForegroundColor Green
+
+    # The renderer is a library inside the app. A second executable in the package means the merge
+    # did not take effect, or a stale staging folder carried it along - both would leave the shipped
+    # product running the old two-process design.
+    if (Test-Path -LiteralPath (Join-Path $extracted 'DlnRenderer.Service.exe')) {
+        throw "the package still contains DlnRenderer.Service.exe; the renderer is supposed to be a library inside the app"
+    }
+
+    Write-Host "  package contents: single executable, libmpv and app icon all present" -ForegroundColor Green
 }
 else {
     # Failing here rather than warning: a package nobody unpacked is a package nobody verified, and

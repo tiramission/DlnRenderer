@@ -69,7 +69,7 @@
 
                 <StackPanel Spacing="4">
                     <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="设置" />
-                    <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="更改保存在本机，后台服务与界面共用同一份配置。" />
+                    <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="更改保存在本机，重启应用后生效。" />
                 </StackPanel>
 
                 <InfoBar
@@ -138,7 +138,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource RowTitleStyle}" Text="设备名称" />
-                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="最多 64 个字符。保存后需重启后台服务才会广播新名称。" />
+                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="最多 64 个字符。保存后需重启播放器才会广播新名称。" />
                             </StackPanel>
                             <TextBox
                                 x:Name="DeviceNameBox"
@@ -171,7 +171,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource RowTitleStyle}" Text="开机启动" />
-                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="登录 Windows 后自动打开界面，后台服务随之启动。" />
+                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="登录 Windows 后自动打开应用并开始接收投屏。" />
                             </StackPanel>
                             <ToggleSwitch
                                 Grid.Column="1"
@@ -249,7 +249,7 @@
                     <StackPanel>
                         <StackPanel Padding="20,18,20,12" Spacing="3">
                             <TextBlock Style="{StaticResource CardTitleStyle}" Text="播放" />
-                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="作用于后台服务的播放实例，保存后需重启服务。" />
+                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="切换后需要重启播放器。" />
                         </StackPanel>
                         <Border Style="{StaticResource DividerStyle}" />
 
@@ -363,7 +363,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource RowTitleStyle}" Text="退出整个应用" />
-                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="会同时停止后台服务，正在播放的媒体随之中断。只关闭窗口不会停止播放。" />
+                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="正在播放的媒体会中断。只关闭窗口不会停止播放。" />
                             </StackPanel>
                             <Button
                                 Grid.Column="1"
@@ -399,9 +399,9 @@
 
                 <Button
                     Grid.Column="1"
-                    AutomationProperties.Name="重启后台服务"
+                    AutomationProperties.Name="重启播放器"
                     Click="OnRestartClick"
-                    Content="重启后台服务" />
+                    Content="重启播放器" />
 
                 <Button
                     Grid.Column="2"

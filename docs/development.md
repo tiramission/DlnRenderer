@@ -65,26 +65,15 @@ dotnet test DlnRenderer.sln -c Debug
 
 ## 4. 运行
 
-界面（会自动启动后台服务）：
-
 ```powershell
 winapp run src/DlnRenderer.App -c Debug
 ```
 
-只运行后台服务（无界面，DLNA 发现与播放照常工作）：
+启动即开始监听 SSDP（UDP 1900）与 HTTP（TCP 18090），不需要额外步骤。设置从
+`%LOCALAPPDATA%\DlnRenderer\settings.json` 读取（设置页写入）。
 
-```powershell
-src\DlnRenderer.Service\bin\Debug\net10.0-windows\DlnRenderer.Service.exe --http-port 18090
-```
-
-服务参数：`--http-port`、`--no-ssdp`、`--device-name`、`--listen-address`、`--log`、`--no-hwdec`、
-`--exit-after`。
-
-服务启动时先读 `%LOCALAPPDATA%\DlnRenderer\settings.json`（设置页写入），命令行参数优先于文件设置。
-
-> **重新构建服务之后要重启后台服务。** UI 与服务是两个可执行文件，旧服务会静默忽略它不认识的
-> 消息字段，线协议版本不匹配时则直接拒绝请求——两种情况都表现为"改了代码却没生效"，或"修好的
-> 缺陷又出现了"。界面状态栏会用警告提示版本不一致（[`ipc-protocol.md`](ipc-protocol.md) §6）。
+> **改了渲染器代码之后重新构建即可生效。** 渲染器与界面在同一个进程里，不存在"旧服务"残留；
+> 构建后重新启动应用就行。
 
 ### 4.1 UI 自动化验收（`winapp ui`）
 
@@ -110,11 +99,11 @@ winapp ui search "DlnRenderer" -a explorer
 winapp run src/DlnRenderer.App -c Debug -- --log "$env:TEMP\dln-ui.log"
 ```
 
-关闭界面只会关闭 UI：后台服务、播放与 DLNA 发现会继续运行（这是设计要求）。
-要停止整个应用，请在设置页点“退出整个应用”或在托盘菜单选“退出应用”（都会通过 IPC `Shutdown`
-停掉服务）；单独杀掉服务进程时，在控制台按 `Ctrl+C` 即可。
+关闭界面只是隐藏窗口：播放与 DLNA 发现会继续运行（这是设计要求）。
+要停止整个应用，请在设置页点“退出整个应用”或在托盘菜单选“退出应用”（都会先释放渲染器
+再退进程）。
 
-> 服务重复启动时，第二个实例会因为无法占用同一 SSDP 端口 / 管道而明确失败，而不是静默并行运行。
+> 重复启动时，第二个实例会因为无法占用同一 SSDP / HTTP 端口而明确失败，而不是静默并行运行。
 
 清理开发包：
 
@@ -149,10 +138,7 @@ winapp unregister --manifest src/DlnRenderer.App/Package.appxmanifest
 | `NU1004` 锁文件与项目不一致 | 依赖或 RID 变更后未更新锁文件；按上节流程重新生成并审查 |
 | 视频区域黑屏/被遮住 | 原生子窗口被 WinUI 内容桥接窗口覆盖；检查 `MpvVideoSurface` 的置顶调用 |
 | 播放时没有声音 | 确认系统输出设备；`wasapi` 会话存在但无声属环境问题，不是播放器错误 |
-| `后台服务版本不匹配` / 状态栏显示“版本不一致” | UI 与服务是**两个可执行文件**，IPC 线协议版本或 build 不一致。在设置页点“重启后台服务”，或退出应用后重新启动 |
-| 命令返回失败但连接没断 | 这是 `RequestRejected`（服务应答了，只是拒绝），**不是** `Faulted`（断线）。不要去查重连 |
-| 画面位置不对 / 切换页面时画面突然铺满整屏 | 先看服务日志里的 `video target:` 行，判断是 UI 发错了还是服务没执行——见 [`ipc-protocol.md`](ipc-protocol.md) §7 |
-| `ipc-check.ps1` 每条命令都报 protocol version | 脚本顶部的 `$protocolVersion` 过期，与 `IpcProtocol.Version` 同步即可 |
+| 画面位置不对 / 没画面 | 先看渲染器日志里的 `video target:` 行，判断是页面算错了还是 `VideoPresenter` 没执行 |
 
 ## 7. 版本控制
 
@@ -178,23 +164,23 @@ winapp unregister --manifest src/DlnRenderer.App/Package.appxmanifest
 ## 8. 目录说明
 
 ```text
-src/DlnRenderer.App/         WinUI 3 UI（状态展示 + IPC 控制）+ 诊断日志
-src/DlnRenderer.Core/        领域模型、播放状态机、IMediaPlayer、IPC 契约
+src/DlnRenderer.App/         WinUI 3 UI + 渲染器宿主（RendererHost）+ 诊断日志
+src/DlnRenderer.Core/        领域模型、播放状态机、IMediaPlayer、VideoTarget
 src/DlnRenderer.Dlna/        SSDP、HTTP、SOAP、AVTransport、ConnectionManager、DIDL、UpnpTime
 src/DlnRenderer.Player/      libmpv 互操作、状态映射、Win32 视频子窗口
-src/DlnRenderer.Service/     后台服务：RendererSession、VideoPresenter、IpcServer、ServiceStatusReporter、Program
+src/DlnRenderer.Service/     渲染器类库：RendererSession、VideoPresenter、DLNA 宿主（不是可执行文件）
 tests/DlnRenderer.Core.Tests/
 tests/DlnRenderer.Player.Tests/    含 13 KB 视频夹具 Media/sample-video.mp4
 tests/DlnRenderer.Dlna.Tests/
 tests/DlnRenderer.Service.Tests/
-tools/control-point/         ssdp-discover / renderer-check / ipc-check / media-server / capture-window
+tools/control-point/         ssdp-discover / renderer-check / media-server / capture-window
 tools/package/               build-dist / install / uninstall / firewall-rules / build-msix / verify-service
 tools/assets/                make-icons（生成应用图标与 MSIX 瓦片/启动图）
 src/DlnRenderer.App/Assets/  AppIcon.ico、瓦片与启动图（均由 make-icons 生成）
 scripts/fetch-libmpv.ps1
 docs/                        architecture（决策） / testing（验证记录） / development（本文件）
                              packaging（分发与发布） / protocol（DLNA/UPnP 侧）
-                             ipc-protocol（UI ↔ 服务） / media-matrix / licenses
+                             media-matrix / licenses
 ```
 
 ## 9. 图标与图片资源
@@ -224,22 +210,22 @@ pwsh tools/control-point/ssdp-discover.ps1 -SearchTarget "urn:schemas-upnp-org:d
 node tools/control-point/media-server.js "$env:TEMP\dln-media" 18777
 pwsh tools/control-point/renderer-check.ps1 -MediaUrl "http://<本机LAN地址>:18777/long.mp4"
 
-# IPC（与 UI 相同的管道）
-# 脚本自带线协议版本号，须与 IpcProtocol.Version 一致，否则每条命令都被拒绝
-pwsh tools/control-point/ipc-check.ps1
 
-# 抓取服务视频窗口的内容（不受其他窗口遮挡影响）
+
+
+
+# 抓取渲染器视频窗口的内容（不受其他窗口遮挡影响）
 pwsh tools/control-point/capture-window.ps1 -Hwnd 0x<窗口句柄>
 ```
 
 服务日志默认写入 `%LOCALAPPDATA%\DlnRenderer\logs\service-<日期>.log`。两行对排查特别有用：
 
 ```text
-# 启动横幅带 build 号，用来核对 UI 与服务是不是同一版本
+# 启动横幅带 build 号与进程号，便于对齐日志与任务管理器
 service starting (pid 41360, build 0.3.0, udn uuid:...)
 
-# 每次 UI 上报显示目标都记一行 —— 画面位置问题的第一手证据
+# 每次页面上报显示目标都记一行 —— 画面位置问题的第一手证据
 video target: mode=Embedded enabled=False host=0x1A2B3C rect=240,120 1200x680
 ```
 
-完整的 IPC 契约与这两行的读法见 [`ipc-protocol.md`](ipc-protocol.md)。
+这两行的含义见 [architecture.md](architecture.md) §7。
