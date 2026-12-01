@@ -91,6 +91,25 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Handles items that are actions rather than destinations.
+    /// </summary>
+    /// <remarks>
+    /// The footer quit item is not a page, so it must not go through
+    /// <see cref="OnNavigationSelectionChanged"/> - that would navigate to MainPage on its way out.
+    /// It is wired here instead, and quitting is the same call the tray menu and the settings page
+    /// use: stop the renderer, then exit, rather than just closing the window.
+    /// </remarks>
+    private void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer?.Tag is not "exit")
+        {
+            return;
+        }
+
+        _ = App.ExitApplicationAsync();
+    }
+
     private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.SelectedItemContainer?.Tag is not string tag)

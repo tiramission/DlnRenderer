@@ -30,6 +30,7 @@
             IsBackButtonVisible="Collapsed"
             IsSettingsVisible="False"
             PaneDisplayMode="LeftCompact"
+            ItemInvoked="OnNavigationItemInvoked"
             SelectionChanged="OnNavigationSelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem
@@ -41,6 +42,25 @@
                     Icon="Setting"
                     Tag="settings" />
             </NavigationView.MenuItems>
+
+            <!--
+                Quit at the bottom, where a navigation pane normally puts it. The same action exists
+                in the tray menu and on the settings page; this one is here because closing the window
+                only hides it to the tray, so without a visible control the app has no obvious way out.
+                SelectsOnInvoked is off because quitting is not a destination.
+            -->
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem
+                    AutomationProperties.Name="退出应用"
+                    Content="退出应用"
+                    SelectsOnInvoked="False"
+                    Tag="exit"
+                    ToolTipService.ToolTip="停止播放并退出，不只是关闭窗口">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7E8;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
 
             <Frame x:Name="RootFrame" />
         </NavigationView>
