@@ -11,7 +11,7 @@
 | --- | --- |
 | 日期 | 2026-10-21 |
 | 系统 | Microsoft Windows NT 10.0.26300.0 |
-| libmpv | v0.41.0-1224-g6a262d11f |
+| libmpv | v0.42.0-239-g6a9819831 |
 | ffmpeg（生成样片） | 9.0.2-full_build-www.gyan.dev |
 | 样片数 | 22（20 可播 / 2 不可播） |
 

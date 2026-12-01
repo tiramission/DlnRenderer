@@ -28,7 +28,7 @@ pwsh scripts/fetch-libmpv.ps1 -Download  # 干净机器/CI：拉取锁定的上�
 
 1. 从本机 Scoop 的 `mpv-dev` 包复制 `libmpv-2.dll`（或 `-Download` 时从上游 release 归档解出）
    到 `src/DlnRenderer.Player/native/x64/`。
-2. 校验 SHA-256（默认 `53513b8f...`，可用 `-ExpectedSha256` 指定其他构建）。`-Download` 还会
+2. 校验 SHA-256（默认 `e5812fba...`，可用 `-ExpectedSha256` 指定其他构建）。`-Download` 还会
    先校验 7z 归档本身的哈希，两个哈希都对才落盘。
 3. 写出 `libmpv.provenance.json`（来源、哈希、时间）。
 

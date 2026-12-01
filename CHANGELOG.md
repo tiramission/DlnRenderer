@@ -27,6 +27,10 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
   仍记录 `libmpvSha256` 指纹。
 - `verify-reproducible.ps1` 改为自行复现打包的发布步骤（原脚本调用的 `build-dist.ps1` 已删除），
   并明确比对范围是发布产物而非 `.msix`——zip 容器会记录条目时间戳。
+- **libmpv 升级到 `v0.42.0-239-g6a9819831`**（FFmpeg `N-129408`）。原因不是追新：上游
+  `zhongfly/mpv-winbuild` 只保留最近若干天的构建，旧的 `2026-10-19` 归档已被删除，CI 拉不到。
+  新构建的许可证判定不变（`mpv-configuration` 仍不含 `-Dgpl=false`），哈希已更新到脚本与
+  许可证文档。真实播放测试全部通过。
 
 ### 文档
 

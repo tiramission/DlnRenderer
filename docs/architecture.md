@@ -152,10 +152,10 @@ AGENTS.md 的调研要求；已核实的同类实现为 GPL-3.0；本项目要�
 
 | 项 | 结论 |
 | --- | --- |
-| 使用中的二进制 | `libmpv-2.dll`，116 MiB，x64（PE `Machine=0x8664`） |
-| 版本 | `mpv v0.41.0-1224-g6a262d11f`（Scoop `mpv-dev` 包 `20261019-git-6a262d11f6`） |
+| 使用中的二进制 | `libmpv-2.dll`，118 MiB，x64（PE `Machine=0x8664`） |
+| 版本 | `mpv v0.42.0-239-g6a9819831`（Scoop `mpv-dev` 包 `20261130-git-6a98198312`） |
 | 上游来源 | `zhongfly/mpv-winbuild` 的 `mpv-dev-x86_64-20261019-...7z`（第三方构建） |
-| SHA-256 | `53513b8f7cbae3700bdb4f7af1933cbdc512fcafcd88d38c594087f9d4fd7881` |
+| SHA-256 | `e5812fbab5c376a7a05cd7065b9934bc92854bf8f94dadf69e6a544a8a62f7a1` |
 | 构建选项 | `mpv-configuration` 实测**不含** `-Dgpl=false` → **GPL-2.0-or-later** |
 | 本地存放 | `src/DlnRenderer.Player/native/x64/`，已被 `.gitignore` 排除，不入库 |
 | 获取方式 | `scripts/fetch-libmpv.ps1`（校验哈希 + 写 `libmpv.provenance.json`） |
@@ -781,7 +781,7 @@ MSIX 升级没有停服钩子，所以跨协议版本升级后旧进程可能残
 | 项目自身 `LICENSE` | 根目录 `LICENSE`（GPL-2.0-or-later 全文） |
 | 逐项第三方组件声明 | `THIRD-PARTY-NOTICES.md`（36 项，含许可与依据链接） |
 | 许可证全文 | `LICENSES/`（13 份，GPL/LGPL/MIT/BSD/Apache/ISC/MPL/WTFPL/FTL/Zlib/curl） |
-| libmpv 对应源码（GPL §3） | `THIRD-PARTY-NOTICES.md` §2.1：mpv commit `6a262d11f`、FFmpeg commit `8b3525e71`、构建配方，含 3 年书面提供承诺 |
+| libmpv 对应源码（GPL §3） | `THIRD-PARTY-NOTICES.md` §2.1：mpv commit `6a9819831`、FFmpeg commit `b26a28e9f`、构建配方，含 3 年书面提供承诺 |
 | 随包分发 | `stage-legal-files.ps1` 在 `build-msix` 时写入并纳入必需文件清单 |
 
 **GPL 判定依据（实测）**：`tools/verify-libmpv.ps1` 读取 `mpv-configuration`，不含

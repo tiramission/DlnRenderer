@@ -30,11 +30,11 @@ DlnRenderer 是自由软件：你可以依据自由软件基金会发布的 GNU 
 | 项 | 值 |
 | --- | --- |
 | 文件 | `libmpv-2.dll`（x64 PE，`Machine=0x8664`） |
-| 大小 | 116.3 MiB（121,995,776 字节） |
-| SHA-256 | `53513b8f7cbae3700bdb4f7af1933cbdc512fcafcd88d38c594087f9d4fd7881` |
-| mpv 版本 | `mpv v0.41.0-1224-g6a262d11f` |
-| FFmpeg 版本 | `N-127696-g8b3525e71` |
-| libplacebo 版本 | `v7.377.0 (v7.360.0-172-gccb74c6-dirty)` |
+| 大小 | 118.1 MiB（123,803,648 字节） |
+| SHA-256 | `e5812fbab5c376a7a05cd7065b9934bc92854bf8f94dadf69e6a544a8a62f7a1` |
+| mpv 版本 | `mpv v0.42.0-239-g6a9819831` |
+| FFmpeg 版本 | `N-129408-gb26a28e9f` |
+| libplacebo 版本 | `v7.403.0 (v7.387.0-191-g01097db-dirty)` |
 | 构建者 | [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild)（第三方 CI 构建，mingw-w64 交叉编译） |
 | 许可证 | **GPL-2.0-or-later** |
 
@@ -65,8 +65,8 @@ DlnRenderer 是自由软件：你可以依据自由软件基金会发布的 GNU 
 | 组件 | 对应源码 |
 | --- | --- |
 | DlnRenderer | <https://github.com/tiramission/DlnRenderer>（分发包对应的版本即最新 tag/commit） |
-| mpv / libmpv | <https://github.com/mpv-player/mpv>，commit `6a262d11f`（`v0.41.0-1224-g6a262d11f`） |
-| FFmpeg | <https://github.com/FFmpeg/FFmpeg>，commit `8b3525e71`（`N-127696`） |
+| mpv / libmpv | <https://github.com/mpv-player/mpv>，commit `6a9819831`（`v0.42.0-239-g6a9819831`） |
+| FFmpeg | <https://github.com/FFmpeg/FFmpeg>，commit `b26a28e9f`（`N-129408`） |
 | 构建脚本 | <https://github.com/zhongfly/mpv-winbuild> 中的 mpv-winbuild-cmake 配方与 meson 交叉文件 |
 
 若无法通过上述地址获取对应源码，可在仓库 Issues 中提出，我们会提供一份与二进制版本一致的

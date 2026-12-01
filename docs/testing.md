@@ -652,7 +652,7 @@ pwsh tools/package/verify-service.ps1              # 体检
 
 1. Checkout + .NET 10（`global.json` 钉住 10.0.402，装 feature band）
 2. `scripts/fetch-libmpv.ps1 -Download` —— 拉评审过的那个 libmpv 构建，**双哈希**：先校验 7z
-   归档（`2c71ab5c…`），再校验解出的 DLL（`53513b8f…`，即 `docs/licenses.md` 记录的指纹）
+   归档（`0f0ae941…`），再校验解出的 DLL（`e5812fba…`，即 `docs/licenses.md` 记录的指纹）
 3. `choco install ffmpeg` + 显式写 `GITHUB_PATH` + `ffmpeg -version` 断言（镜像不带 ffmpeg）
 4. `restore` → `build -c Debug -p:Platform=x64` → `test`（同参数 + `--filter`，`--no-build`）
 5. 跑 `stage-legal-files.ps1` 并断言 `LICENSE` / `THIRD-PARTY-NOTICES.md` / `LICENSES/` 就位

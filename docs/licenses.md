@@ -38,16 +38,16 @@ IPC 用 `System.IO.Pipes`（`LibVLCSharp` 经由 `DlnRenderer.Player` 传递引�
 
 | 组件 | 版本 / 标识 | 许可证 | 分发状态 |
 | --- | --- | --- | --- |
-| libmpv（zhongfly 构建） | mpv `v0.41.0-1224-g6a262d11f`，FFmpeg `N-127696-g8b3525e71` | **GPL-2.0-or-later** | **随包分发**（`libmpv-2.dll`），声明见 `THIRD-PARTY-NOTICES.md` |
+| libmpv（zhongfly 构建） | mpv `v0.42.0-239-g6a9819831`，FFmpeg `N-129408-gb26a28e9f` | **GPL-2.0-or-later** | **随包分发**（`libmpv-2.dll`），声明见 `THIRD-PARTY-NOTICES.md` |
 | mpv 客户端头文件 | 同构建 | ISC | 仅 API 声明，用于手写 P/Invoke |
 | FFmpeg（libav\*，静态编入 libmpv） | 同构建，含 x264/x265（GPL 组件） | GPL-2.0-or-later | 随后续分发方案决定 |
 
 已核实的二进制指纹（`pwsh tools/verify-libmpv.ps1` 可复现）：
 
 ```text
-libmpv-2.dll  x64  121,995,776 bytes
-sha256 53513b8f7cbae3700bdb4f7af1933cbdc512fcafcd88d38c594087f9d4fd7881
-source scoop mpv-dev 20261019-git-6a262d11f6 (zhongfly/mpv-winbuild)
+libmpv-2.dll  x64  123,803,648 bytes
+sha256 e5812fbab5c376a7a05cd7065b9934bc92854bf8f94dadf69e6a544a8a62f7a1
+source scoop mpv-dev 20261130-git-6a98198312 (zhongfly/mpv-winbuild)
 mpv-configuration 不含 -Dgpl=false  ->  GPL build
 二进制内含 x264 / x265 构建标识      ->  FFmpeg 亦为 --enable-gpl 构建
 ```

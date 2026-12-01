@@ -42,10 +42,10 @@
 [CmdletBinding()]
 param(
     [string]$Source = "$env:USERPROFILE\AppData\Local\Programs\Scoop\apps\mpv-dev\current\libmpv-2.dll",
-    [string]$ExpectedSha256 = "53513b8f7cbae3700bdb4f7af1933cbdc512fcafcd88d38c594087f9d4fd7881",
+    [string]$ExpectedSha256 = "e5812fbab5c376a7a05cd7065b9934bc92854bf8f94dadf69e6a544a8a62f7a1",
     [switch]$Download,
-    [string]$ArchiveUrl = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-10-19-6a262d11f6/mpv-dev-x86_64-20261019-git-6a262d11f6.7z",
-    [string]$ExpectedArchiveSha256 = "2c71ab5cc5efd4bb055c6d21d7978ac0af9cad313c7673ab8acb362382d27dd1",
+    [string]$ArchiveUrl = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-30-6a98198312/mpv-dev-x86_64-20261130-git-6a98198312.7z",
+    [string]$ExpectedArchiveSha256 = "0f0ae941f3bfda81f958e8a151aff39697dbb956cbf26d43f38137eb3af95c61",
     [switch]$SkipHashCheck
 )
 
