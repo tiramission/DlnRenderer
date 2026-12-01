@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using DlnRenderer.Renderer.Player;
 using DlnRenderer.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -17,10 +18,104 @@ public sealed partial class SettingsPage : Page
         Unloaded += OnUnloaded;
     }
 
+    private readonly LibMpvInstaller _libMpv = new();
+
+    private CancellationTokenSource? _libMpvDownload;
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        RefreshLibMpvState();
+
         // Fresh answer every visit: the network may have changed since the app started.
         await ViewModel.RefreshFirewallAsync();
+    }
+
+    /// <summary>
+    /// Paints the current install state: size and date when present, a hint when absent.
+    /// </summary>
+    private void RefreshLibMpvState()
+    {
+        var state = _libMpv.Inspect();
+
+        LibMpvInstallButton.Visibility = state.Installed ? Visibility.Collapsed : Visibility.Visible;
+        LibMpvRemoveButton.Visibility = state.Installed ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!state.Installed)
+        {
+            LibMpvStatus.Text = "尚未下载。下载后不会改变当前播放行为。";
+            LibMpvPath.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        // The version is the release tag, not a DLL property: mpv's Windows builds ship without a
+        // version resource, so FileVersionInfo comes back empty.
+        var version = state.Version ?? "版本未知";
+        LibMpvStatus.Text =
+            $"{version} · {state.SizeBytes / 1048576.0:F1} MB · {state.InstalledAt:yyyy-MM-dd HH:mm}";
+
+        LibMpvPath.Text = LibMpvInstaller.DllPath;
+        LibMpvPath.Visibility = Visibility.Visible;
+    }
+
+    private async void OnLibMpvInstallClick(object sender, RoutedEventArgs e)
+    {
+        if (_libMpvDownload is not null)
+        {
+            return;
+        }
+
+        _libMpvDownload = new CancellationTokenSource();
+        LibMpvInstallButton.IsEnabled = false;
+        LibMpvRemoveButton.IsEnabled = false;
+        LibMpvProgress.Value = 0;
+        LibMpvProgress.Visibility = Visibility.Visible;
+        LibMpvPath.Visibility = Visibility.Collapsed;
+
+        try
+        {
+            var progress = new Progress<LibMpvProgress>(p =>
+            {
+                LibMpvProgress.Value = p.Fraction;
+                LibMpvStatus.Text = p.Message;
+            });
+
+            var error = await _libMpv.InstallAsync(progress, _libMpvDownload.Token);
+
+            if (error is null)
+            {
+                RefreshLibMpvState();
+                ViewModel.ReportInfo($"libmpv-2.dll 已下载并校验通过。当前版本不加载它。");
+            }
+            else
+            {
+                LibMpvStatus.Text = error;
+                ViewModel.ReportError(error);
+            }
+        }
+        finally
+        {
+            _libMpvDownload.Dispose();
+            _libMpvDownload = null;
+            LibMpvProgress.Visibility = Visibility.Collapsed;
+            LibMpvInstallButton.IsEnabled = true;
+            LibMpvRemoveButton.IsEnabled = true;
+        }
+    }
+
+    private void OnLibMpvRemoveClick(object sender, RoutedEventArgs e)
+    {
+        var error = _libMpv.Remove();
+
+        if (error is null)
+        {
+            ViewModel.ReportInfo("libmpv-2.dll 已删除。");
+        }
+        else
+        {
+            ViewModel.ReportError(error);
+        }
+
+        RefreshLibMpvState();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e) => ViewModel.Dispose();

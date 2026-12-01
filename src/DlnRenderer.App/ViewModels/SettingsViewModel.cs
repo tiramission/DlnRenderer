@@ -420,6 +420,9 @@ public sealed class SettingsViewModel : ObservableObject
     /// <summary>Shows a failure raised by the page itself, e.g. a folder that cannot be opened.</summary>
     public void ReportError(string message) => Show(message, isError: true);
 
+    /// <summary>Shows a successful outcome raised by the page itself, e.g. a finished download.</summary>
+    public void ReportInfo(string message) => Show(message, isError: false);
+
     private void NotifyDirty()
     {
         OnPropertyChanged(nameof(IsDirty));

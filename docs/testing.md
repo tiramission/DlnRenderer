@@ -203,6 +203,11 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 | 全屏覆盖整块屏幕（图片） | 投图片后出现独立无边框窗口，尺寸等于显示器，无标题栏与导航栏 | 手动 |
 | 全屏 Esc 退出 | 全屏窗口有焦点时按 Esc 关闭，主窗口保留 | 手动 |
 | 全屏退出按钮 | 鼠标移入全屏窗口后右下角出现按钮，点击关闭 | 手动 |
+| libmpv 下载 | 设置页点「下载」，进度条推进，结束后显示「版本号 · 大小 · 时间」与 DLL 路径，按钮变「删除」 | 手动 |
+| libmpv 校验 | 下载完成后 `%LOCALAPPDATA%\DlnRenderer\libmpv\libmpv-2.dll` 存在，`Get-FileHash` 与发布方 `sha256.txt` 中该 DLL 一致 | 手动 |
+| libmpv 删除 | 点「删除」后目录消失，状态回到「尚未下载」，按钮变回「下载」 | 手动 |
+| libmpv 取最新版 | 下载完成后版本号等于 GitHub `/releases/latest` 重定向到的 tag | 手动 |
+| libmpv 不影响播放 | 下载或删除 libmpv 后，投屏播放行为完全不变（当前版本不加载它） | 手动 |
 | 全屏与窗口模式切换 | 设置页切换后，下一次投图按新模式呈现 | 手动 |
 | 视频不触发全屏 | 投视频时即使设置为全屏也不出现独立窗口（见 architecture.md §7.4） | 手动 |
 | 静态图片无进度条 | `PicturePresentation.IsStillImage` 有单测，但绑定效果需目视 | 投一张 JPEG，进度条应隐藏 |

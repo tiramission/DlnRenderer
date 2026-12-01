@@ -24,10 +24,13 @@
 | xunit | 2.9.3 | Apache-2.0 | 单元/集成测试 | 测试项目 |
 | xunit.runner.visualstudio | 3.1.4 | Apache-2.0 | 测试适配器 | 测试项目 |
 | coverlet.collector | 6.0.4 | MIT | 覆盖率收集 | 测试项目 |
+| SharpCompress | 0.50.12 | MIT | 解压 7z（libmpv 的发布格式） | Renderer；纯托管，无 native 组件。.NET 本身不支持 7z |
 
-`DlnRenderer.Core`、`DlnRenderer.Dlna`、`DlnRenderer.Player` 与 `DlnRenderer.Renderer`
-**没有直接引入任何第三方 NuGet 依赖**：SSDP 用 `System.Net.Sockets`，HTTP 用 `TcpListener`，
-SOAP/DIDL 用 `System.Xml.Linq`，播放用 Windows SDK 投影的 Media Foundation。
+`DlnRenderer.Core`、`DlnRenderer.Dlna` 与 `DlnRenderer.Player` **没有直接引入任何第三方 NuGet 依赖**：
+SSDP 用 `System.Net.Sockets`，HTTP 用 `TcpListener`，SOAP/DIDL 用 `System.Xml.Linq`，
+播放用 Windows SDK 投影的 Media Foundation。
+
+`DlnRenderer.Renderer` 只有一个：SharpCompress，用于解压 libmpv 的 7z 发布包（见 §4）。
 
 开发用工具（**不随产品分发**，因此不产生分发义务）：
 
@@ -74,6 +77,23 @@ HEVC、AV1、MPEG-2、VP9 与 Vorbis 内容。实测结果见 [`media-matrix.md`
 
 **注意**：项目代码的许可证**没有因此改变**。改许可证是项目所有者的决定，不在这次迁移的
 范围内，理由见 [`architecture.md`](architecture.md) §11.1。
+
+## 4.1 设置页的 libmpv 下载
+
+设置页可以把 `libmpv-2.dll` 下载到 `%LOCALAPPDATA%\DlnRenderer\libmpv\`。**当前版本不加载它**，
+播放仍走 Media Foundation；这个功能只是让想要 libmpv 的用户不必自己去找构建。
+
+分发性质要说清楚：
+
+- 下载的是 zhongfly/mpv-winbuild 的 `mpv-dev-x86_64` 构建，**GPL**。取当时的最新版，不固定版本。
+- 它由用户在本机主动下载，**不随 MSIX 分发**，因此不给本项目增加分发义务。
+- 校验值取自**同一发布**里的 `sha256.txt`，不是写死在代码里的常量——写死的常量只能证明文件与
+  代码里那份一致，证明不了与发布方发布的一致。
+- 下载后仅在本地存放，不上传、不上报。
+
+若将来真的把它接成可选播放引擎，那个版本的许可证结论必须重新评估：**分发** GPL 二进制与
+**让用户自行下载** GPL 二进制，义务完全不同。这一点是 [`architecture.md`](architecture.md) §11.1
+留给项目所有者的决定。
 
 ## 5. 分发前必须补齐 → 已完成的清单
 

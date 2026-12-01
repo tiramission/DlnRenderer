@@ -221,7 +221,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource RowTitleStyle}" Text="显示方式" />
-                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="窗口：画面显示在主页的舞台里，下方控制坞负责操作。全屏：铺满一块屏幕，只有画面——尚未实现，后续版本提供。" />
+                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="窗口：画面显示在主页的舞台里，下方控制坞负责操作。全屏：图片投屏时用独立窗口铺满屏幕，按 Esc 或点右下角按钮退出；视频仍在窗口内播放。" />
                             </StackPanel>
                             <StackPanel
                                 Grid.Column="1"
@@ -288,7 +288,74 @@
                                 <TextBlock Style="{StaticResource RowTitleStyle}" Text="不支持" />
                                 <TextBlock
                                     Style="{StaticResource RowDescriptionStyle}"
-                                    Text="FLV、SWF（Windows 没有这两个容器的解复用器，装任何扩展都无法播放）；静态图片投屏。" />
+                                    Text="FLV、SWF（Windows 没有这两个容器的解复用器，装任何扩展都无法播放）。静态图片由界面直接显示，不走解码器。" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!--
+                    libmpv download. Kept because a user who wants libmpv later should not have to
+                    find a build by hand, and because doing it here means it is verified rather than
+                    trusted. The card says plainly that nothing loads it yet - a download button that
+                    implies a working player would be the kind of quiet lie this project avoids.
+                -->
+                <Border Style="{StaticResource SettingsCardStyle}">
+                    <StackPanel>
+                        <StackPanel Padding="20,18,20,12" Spacing="3">
+                            <TextBlock Style="{StaticResource CardTitleStyle}" Text="libmpv 播放库" />
+                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="下载并校验 libmpv-2.dll，存放在数据目录。当前版本不加载它——播放仍使用 Windows 自带的 Media Foundation。" />
+                        </StackPanel>
+                        <Border Style="{StaticResource DividerStyle}" />
+
+                        <Grid Padding="20,16" ColumnSpacing="32">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="260" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="6">
+                                <TextBlock Style="{StaticResource RowTitleStyle}" Text="libmpv-2.dll" />
+                                <TextBlock
+                                    x:Name="LibMpvStatus"
+                                    Style="{StaticResource RowDescriptionStyle}"
+                                    Text="正在检查…" />
+                                <!--
+                                    The path gets its own line, trimmed like the data-directory row
+                                    above: a full %LOCALAPPDATA% path wrapped over three lines made
+                                    the row tall enough that the buttons no longer lined up with the
+                                    title they belong to.
+                                -->
+                                <TextBlock
+                                    x:Name="LibMpvPath"
+                                    Style="{StaticResource RowDescriptionStyle}"
+                                    IsTextSelectionEnabled="True"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap"
+                                    Visibility="Collapsed" />
+                                <ProgressBar
+                                    x:Name="LibMpvProgress"
+                                    Height="4"
+                                    IsIndeterminate="False"
+                                    Maximum="1"
+                                    Visibility="Collapsed" />
+                            </StackPanel>
+                            <StackPanel
+                                Grid.Column="1"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal"
+                                Spacing="8">
+                                <Button
+                                    x:Name="LibMpvInstallButton"
+                                    AutomationProperties.Name="下载 libmpv"
+                                    Click="OnLibMpvInstallClick"
+                                    Content="下载" />
+                                <Button
+                                    x:Name="LibMpvRemoveButton"
+                                    AutomationProperties.Name="删除 libmpv"
+                                    Click="OnLibMpvRemoveClick"
+                                    Content="删除"
+                                    Visibility="Collapsed" />
                             </StackPanel>
                         </Grid>
                     </StackPanel>

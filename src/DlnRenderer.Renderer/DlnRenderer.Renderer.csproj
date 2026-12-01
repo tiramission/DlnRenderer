@@ -25,6 +25,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Opens the 7z that libmpv ships as; see Player/LibMpvInstaller.cs. -->
+    <PackageReference Include="SharpCompress" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="DlnRenderer.Renderer.Tests" />
   </ItemGroup>
 

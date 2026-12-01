@@ -181,8 +181,15 @@
         "dependencies": {
           "DlnRenderer.Core": "[0.6.0, )",
           "DlnRenderer.Dlna": "[0.6.0, )",
-          "DlnRenderer.Player": "[0.6.0, )"
+          "DlnRenderer.Player": "[0.6.0, )",
+          "SharpCompress": "[0.50.12, )"
         }
+      },
+      "SharpCompress": {
+        "type": "CentralTransitive",
+        "requested": "[0.50.12, )",
+        "resolved": "0.50.12",
+        "contentHash": "mWQN8nU4VTF0LMJSQsKLpMScgWzVuF9OE17r9y/kiXb6ssW2JIgWaCjWeNmD1Jt6N5u6Hs1aksJoRdLbb7jTcw=="
       }
     },
     "net10.0-windows10.0.26100/win-x64": {
