@@ -110,6 +110,26 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
             throw new ArgumentException("Media URI must be absolute.", nameof(media));
         }
 
+        // A still image cannot be played, and saying so beats letting Media Foundation fail with
+        // a bare HRESULT. Measured: MediaPlayer rejects a JPEG with SourceNotSupported, and WinRT
+        // exposes no image source at all (MediaSource has no CreateFromImageFile), so this is a
+        // platform gap rather than something to work around here.
+        if (PicturePresentation.IsStillImage(media))
+        {
+            lock (_gate)
+            {
+                _media = media;
+                _error = "图片投屏尚未支持：播放器只能播放音视频，无法显示静态图片。";
+                _position = TimeSpan.Zero;
+                _ended = false;
+            }
+
+            _publisher.TransitionTo(PlaybackState.Stopped);
+            _publisher.TransitionTo(PlaybackState.Error);
+            Publish(urgent: true);
+            return Task.CompletedTask;
+        }
+
         lock (_gate)
         {
             _media = media;
@@ -272,13 +292,18 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
     {
         lock (_gate)
         {
-            // The HRESULT is the only actionable part of a Media Foundation failure: the message is
-            // usually a generic sentence, while 0xC00D36C4 in a log immediately says "this container
-            // or codec has no decoder installed".
-            _error = string.Create(
-                CultureInfo.InvariantCulture,
-                $"{(string.IsNullOrWhiteSpace(args.ErrorMessage) ? "media playback failed" : args.ErrorMessage)}" +
-                $" (0x{args.ExtendedErrorCode?.HResult ?? 0:X8})");
+            // The HRESULT is the only actionable part of a Media Foundation failure, so it stays in
+            // the text for diagnosis - but it is no longer the whole message. 0xC00D36C4 means "no
+            // decoder for this container or codec", which on a clean Windows is the expected outcome
+            // for HEVC, AV1, MPEG-2, VP9 and Vorbis. Telling the user that, instead of showing them a
+            // hexadecimal number, is the difference between "this file is unsupported" and "this app
+            // is broken".
+            var hr = args.ExtendedErrorCode?.HResult ?? 0;
+            var reason = hr == unchecked((int)0xC00D36C4)
+                ? "无法播放该格式：系统缺少对应的解码器。HEVC、AV1、MPEG-2、VP9 与 Vorbis 需要从 Microsoft Store 安装解码器扩展。"
+                : (string.IsNullOrWhiteSpace(args.ErrorMessage) ? "媒体播放失败。" : args.ErrorMessage!);
+
+            _error = string.Create(CultureInfo.InvariantCulture, $"{reason}（0x{hr:X8}）");
         }
 
         Publish(urgent: true);

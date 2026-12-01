@@ -63,4 +63,24 @@ public sealed partial class SettingsPage : Page
             ViewModel.ReportError($"无法打开数据目录：{ex.Message}");
         }
     }
+
+    /// <summary>
+    /// Opens the Windows "optional codec packages" page.
+    /// </summary>
+    /// <remarks>
+    /// The renderer decodes with the codecs Windows ships, so HEVC and MPEG-2 need a Store extension
+    /// the user has to install themselves. Sending them to the list is the only actionable step this
+    /// app can offer - it cannot install them (they are paid) and it must not claim the format works.
+    /// </remarks>
+    private void OnOpenCodecHelpClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-windows-store://search?query=codec") { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            ViewModel.ReportError($"无法打开 Microsoft Store：{ex.Message}");
+        }
+    }
 }

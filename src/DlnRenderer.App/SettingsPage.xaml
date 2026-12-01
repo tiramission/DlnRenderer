@@ -251,6 +251,55 @@
                     </StackPanel>
                 </Border>
 
+                <!--
+                    Format coverage. This is not decoration: the renderer decodes with the codecs
+                    Windows ships, so whether a given file plays depends on what the user has
+                    installed. Without this card a HEVC cast just fails, and the user has no way to
+                    learn why or what to do - they conclude the app is broken.
+                -->
+                <Border Style="{StaticResource SettingsCardStyle}">
+                    <StackPanel>
+                        <StackPanel Padding="20,18,20,12" Spacing="3">
+                            <TextBlock Style="{StaticResource CardTitleStyle}" Text="支持的格式" />
+                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="播放使用 Windows 自带的解码器，因此能否播放取决于本机装了什么。" />
+                        </StackPanel>
+                        <Border Style="{StaticResource DividerStyle}" />
+
+                        <Grid Padding="20,16" ColumnSpacing="32">
+                            <StackPanel Spacing="6">
+                                <TextBlock Style="{StaticResource RowTitleStyle}" Text="无需额外安装" />
+                                <TextBlock
+                                    Style="{StaticResource RowDescriptionStyle}"
+                                    Text="MP4 / M4V / MOV / MKV、H.264、MPEG-4、AAC、MP3、AC-3、FLAC、WAV。" />
+                            </StackPanel>
+                        </Grid>
+                        <Border Style="{StaticResource DividerStyle}" />
+
+                        <Grid Padding="20,16" ColumnSpacing="32">
+                            <StackPanel Spacing="6">
+                                <TextBlock Style="{StaticResource RowTitleStyle}" Text="需要从 Microsoft Store 安装解码器扩展" />
+                                <TextBlock
+                                    Style="{StaticResource RowDescriptionStyle}"
+                                    Text="HEVC（H.265）与 MPEG-2 是付费扩展；AV1、VP9 与 Web 媒体扩展免费。装好之后重新投屏即可，不需要重启本应用。" />
+                                <HyperlinkButton
+                                    AutomationProperties.Name="打开 Microsoft Store 搜索解码器扩展"
+                                    Click="OnOpenCodecHelpClick"
+                                    Content="查看已安装的解码器扩展" />
+                            </StackPanel>
+                        </Grid>
+                        <Border Style="{StaticResource DividerStyle}" />
+
+                        <Grid Padding="20,16" ColumnSpacing="32">
+                            <StackPanel Spacing="6">
+                                <TextBlock Style="{StaticResource RowTitleStyle}" Text="不支持" />
+                                <TextBlock
+                                    Style="{StaticResource RowDescriptionStyle}"
+                                    Text="FLV、SWF（Windows 没有这两个容器的解复用器，装任何扩展都无法播放）；静态图片投屏。" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
                 <!--  Data, diagnostics and exit  -->
                 <Border Style="{StaticResource SettingsCardStyle}">
                     <StackPanel>

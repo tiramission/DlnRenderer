@@ -168,6 +168,7 @@ winapp unregister --manifest src/DlnRenderer.App/Package.appxmanifest
 | `ssdp-requests.ps1` | 观察控制端实际发出的搜索目标 |
 | `validate-description.ps1` | 逐项校验设备描述结构 |
 | `renderer-check.ps1` | 走一遍 SOAP 控制链路 |
+| `verify-transport.ps1` | 断言播放/暂停/Seek/音量/静音/停止（8 项） |
 | `verify-eventing.ps1` | 自动化验证 GENA 与音量/静音（22 项） |
 | `verify-network-recovery.ps1` | 网络中断与恢复 |
 | `media-server.js` / `capture-window.ps1` | 本地媒体源与窗口截图 |

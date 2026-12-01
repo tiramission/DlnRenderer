@@ -206,6 +206,21 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 
 ### 4.2 真实服务端到端
 
+`tools/control-point/verify-transport.ps1` 对运行中的渲染器逐项断言传输与音量行为，
+每一项打印 PASS/FAIL，任一失败退出码非零。实测 8/8 通过：
+
+| 检查 | 实测值 |
+| --- | --- |
+| Play -> PLAYING | PLAYING |
+| Pause -> PAUSED_PLAYBACK | PAUSED_PLAYBACK |
+| 暂停后位置冻结 | `00:00:03 -> 00:00:03`（两秒后读两次） |
+| Seek 到 00:01:00 | `00:01:00` |
+| SetVolume 42 -> GetVolume | 42 |
+| SetMute 1 / 0 -> GetMute | 1 / 0 |
+| Stop -> STOPPED | STOPPED |
+
+暂停的判定特意读两次位置：状态字段说 PAUSED、位置却还在走，那不是暂停。
+
 `tools/control-point/renderer-check.ps1` 通过 SOAP 驱动真实渲染器：
 
 | 阶段 | 断言 |

@@ -64,6 +64,15 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
   舞台因此明显变高。**防火墙警告仍留在顶部**：它有操作按钮、出现频率低，而且是用户自己
   无法从播放器里看出来的那类失败。
 - 双进程时代的 `ServiceBuildMismatch`（UI 与服务版本不一致）随单进程一起删除。
+- **设置页新增「支持的格式」卡片。** 播放用系统解码器，能否播放取决于本机装了什么，
+  而这一点从界面上完全看不出来。卡片分三档写清楚：无需额外安装 / 需要 Store 解码器扩展
+  （注明 HEVC 与 MPEG-2 付费）/ 不支持（FLV、SWF、静态图片），并给出跳转 Store 的入口。
+- **失败文案改成能看懂的话。** 之前格式不支持只显示 `media playback failed (0xC00D36C4)`；
+  现在写成「无法播放该格式：系统缺少对应的解码器。HEVC、AV1、MPEG-2、VP9 与 Vorbis 需要从
+  Microsoft Store 安装解码器扩展。（0xC00D36C4）」——HRESULT 保留供诊断，但不再是全部内容。
+- **静态图片改为明确拒绝。** 实测 `MediaPlayer` 打开 JPEG 直接 `SourceNotSupported`，且 WinRT
+  没有任何图片源 API（`MediaSource` 无 `CreateFromImageFile`）。这是平台缺口，不是能绕过的问题，
+  因此在加载前就识别并返回 `Play` 501 与中文原因，而不是让用户看到黑屏加一个错误码。
 
 ### 修复
 
