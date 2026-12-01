@@ -92,8 +92,18 @@ jobs:
           # A re-run of an already published tag must not try to create the release again. This is
           # a re-run of the same release, so it is reported and skipped rather than failed: the
           # publish step below is conditional on the release not existing yet.
-          $exists = & gh release view $tag --json tagName 2>$null
-          if ($LASTEXITCODE -eq 0 -and $exists) {
+          #
+          # gh exits 1 when the release does not exist, which is the normal case. GitHub's pwsh
+          # wrapper turns the final $LASTEXITCODE into the step's exit code, so the probe has to
+          # clear it - otherwise the step fails on the success path. Redirecting stderr is avoided
+          # for the same reason: with $ErrorActionPreference='Stop' a redirected native stderr can
+          # surface as a NativeCommandError.
+          $alreadyPublished = $false
+          & gh release view $tag --json tagName *> $null
+          if ($LASTEXITCODE -eq 0) { $alreadyPublished = $true }
+          $global:LASTEXITCODE = 0
+
+          if ($alreadyPublished) {
               Write-Host "release $tag already exists; this run will rebuild and verify but not republish"
               "ALREADY_PUBLISHED=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
