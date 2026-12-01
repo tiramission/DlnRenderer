@@ -491,6 +491,12 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         _mediaUri = stillImage ? media?.MediaUri : null;
         IsStillImage = stillImage;
 
+        // Raised unconditionally, not left to the IsStillImage setter. Casting a second picture keeps
+        // that flag true, so the setter short-circuits and the binding would never re-evaluate
+        // ImageSource - every picture after the first showed the first one. The getter is cheap and
+        // returns the cached instance when the URI has not changed.
+        OnPropertyChanged(nameof(ImageSource));
+
         PositionText = Format(status.Position);
         DurationText = status.Duration is { } duration ? Format(duration) : "00:00";
         PositionSeconds = status.Position.TotalSeconds;

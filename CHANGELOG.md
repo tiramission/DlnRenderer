@@ -83,6 +83,10 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
 
 ### 修复
 
+- **连续投多张图片，屏幕始终显示第一张。** `ImageSource` 只在 `IsStillImage` 由假变真时
+  被通知，而投第二张图时这个标志早就是真了，setter 短路返回，绑定再也不重算——每张新图
+  都被第一张盖住。修复：每次状态更新都无条件通知 `ImageSource`，由 getter 比对 URI 决定
+  是否重建 `BitmapImage`（未变时返回缓存实例，所以重复投同一张不会闪）。
 - **手机从相册投图片失败，报「系统缺少对应的解码器」。** 手机投图时不发 DIDL 元数据，
   或者发了但不带 `protocolInfo`，于是 `MimeType` 为空，`IsStillImage` 判不出来，图片被当成
   视频交给 Media Foundation，回来的是 `0xC00D36C4`。修复：没有 MIME 时回退到 URI 的扩展名
