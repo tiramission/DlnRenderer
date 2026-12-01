@@ -1,7 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
-using DlnRenderer.Core.Ipc;
 using DlnRenderer.Core.Models;
+using DlnRenderer.Service.Hosting;
 using DlnRenderer.Core.Network;
 using DlnRenderer.Services;
 using Microsoft.UI.Dispatching;
@@ -13,24 +13,19 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace DlnRenderer.ViewModels;
 
 /// <summary>
-/// Projects the renderer service state onto bindable properties. The UI owns no player: playback,
-/// DLNA discovery and video output all live in the service process, so closing the window does not
-/// interrupt playback.
+/// Projects the renderer session onto bindable properties.
 /// </summary>
 /// <remarks>
-/// Snapshots arrive on the pipe read thread and are marshalled through the captured dispatcher.
-/// Commands are fire-and-forget through the shared <see cref="App.Client"/>; the resulting state
-/// comes back as a pushed snapshot, so the UI never guesses what happened.
+/// The session lives in this process and raises its status event from the player's own thread, so
+/// every update is marshalled through the captured dispatcher. Commands are awaited against the
+/// session directly - there is no request/response round trip to model any more, and no snapshot to
+/// keep in sync with the renderer.
 /// </remarks>
 public sealed class MainPageViewModel : ObservableObject, IDisposable
 {
-    /// <summary>How often a disconnected page retries the service.</summary>
-    private static readonly TimeSpan ReconnectInterval = TimeSpan.FromSeconds(5);
-
     private readonly DispatcherQueue _dispatcher = DispatcherQueue.GetForCurrentThread();
-    private readonly ServiceClient _client;
+    private RendererSession? _session;
     private readonly CancellationTokenSource _lifetime = new();
-    private int _reconnectRunning;
     private bool _disposed;
 
     private string _serviceText = "正在连接后台服务…";
@@ -58,17 +53,47 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
 
     public MainPageViewModel()
     {
-        // Shared with the tray icon and the settings page: one pipe, one connection.
-        _client = App.Client;
-        _client.SnapshotChanged += OnSnapshotChanged;
-        _client.Faulted += OnClientFaulted;
-        _client.RequestRejected += OnRequestRejected;
         App.Firewall.Changed += OnFirewallChanged;
+
+        // Bound here rather than at construction so a renderer restart can hand over a new session
+        // without rebuilding the page - and therefore without re-running every x:Bind in the XAML.
+        Attach(App.Session);
     }
 
-    /// <summary>A refused command is shown, but it does not change the connection state.</summary>
-    private void OnRequestRejected(object? sender, string reason)
-        => _dispatcher.TryEnqueue(() => ReportError(reason));
+    /// <summary>
+    /// Binds the page to <paramref name="session"/> and drops the previous binding.
+    /// </summary>
+    /// <remarks>
+    /// Called again when the settings page restarts the renderer. The page itself survives: only the
+    /// object that produces status changed.
+    /// </remarks>
+    public void Attach(RendererSession? session)
+    {
+        if (_session is not null)
+        {
+            _session.TransportEventRaised -= OnStatusChanged;
+        }
+
+        _session = session;
+
+        if (session is null)
+        {
+            // The renderer is still starting, or failed to. The page shows that instead of binding
+            // to nothing; Attach runs again once it exists.
+            IsConnected = false;
+            ServiceText = "后台服务：正在启动…";
+            return;
+        }
+
+        // The session raises this from the player's thread on every status change, position ticks
+        // included - which is exactly the cadence the progress bar wants.
+        session.TransportEventRaised += OnStatusChanged;
+
+        ApplyStatus(session.GetStatus());
+    }
+
+    private void OnStatusChanged(PlaybackStatus status)
+        => _dispatcher.TryEnqueue(() => ApplyStatus(status));
 
     public string ServiceText { get => _serviceText; private set => SetProperty(ref _serviceText, value); }
 
@@ -94,7 +119,7 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
 
     public double Volume { get => _volume; private set => SetProperty(ref _volume, value); }
 
-    /// <summary>Player mute state, as reported by the service snapshot.</summary>
+    /// <summary>Player mute state, as reported by the renderer.</summary>
     public bool IsMuted { get => _muted; private set => SetProperty(ref _muted, value); }
 
     public bool HasError { get => _hasError; private set => SetProperty(ref _hasError, value); }
@@ -212,63 +237,64 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
 
     private string _engineText = string.Empty;
 
-    /// <summary>Connects to the service, starting it when it is not already running.</summary>
-    public async Task InitializeAsync()
+    /// <summary>
+    /// Publishes the renderer state the page was constructed with. Kept async for the call site,
+    /// which awaits it during page load.
+    /// </summary>
+    public Task InitializeAsync()
     {
-        var connected = await _client.ConnectAsync(startIfMissing: true).ConfigureAwait(true);
-        ApplyConnection(connected);
-        if (connected)
+        if (_session is { } session)
         {
-            ApplySnapshot(_client.Snapshot);
+            ApplyStatus(session.GetStatus());
         }
-        else
-        {
-            StartReconnectLoop();
-        }
+
+        return Task.CompletedTask;
     }
 
-    public Task PlayAsync() => SendAsync(IpcCommands.Play);
+    /// <summary>The bound session, or an exception the caller can report as a command failure.</summary>
+    private RendererSession Session => _session
+        ?? throw new InvalidOperationException("播放器尚未启动完成，请稍候重试。");
 
-    public Task PauseAsync() => SendAsync(IpcCommands.Pause);
+    public Task PlayAsync() => RunAsync("play", token => Session.PlayAsync(token));
 
-    public Task StopAsync() => SendAsync(IpcCommands.Stop);
+    public Task PauseAsync() => RunAsync("pause", token => Session.PauseAsync(token));
 
-    public Task SeekAsync(double seconds) => SendAsync(IpcCommands.Seek, seekSeconds: Math.Max(0, seconds));
+    public Task StopAsync() => RunAsync("stop", token => Session.StopAsync(token));
 
-    public Task SetVolumeAsync(double volume) => SendAsync(IpcCommands.SetVolume, volume: (int)Math.Round(volume));
+    public Task SeekAsync(double seconds)
+        => RunAsync("seek", token => Session.SeekAsync(TimeSpan.FromSeconds(Math.Max(0, seconds)), token));
 
-    public Task SetMuteAsync(bool muted) => SendAsync(IpcCommands.SetMute, muted: muted);
+    public Task SetVolumeAsync(double volume)
+        => RunAsync("volume", token => Session.SetVolumeAsync((int)Math.Round(volume), token));
 
-    /// <summary>Flips the player mute state from the current snapshot.</summary>
+    public Task SetMuteAsync(bool muted)
+        => RunAsync("mute", token => Session.SetMuteAsync(muted, token));
+
+    /// <summary>Flips the player mute state from the current status.</summary>
     public Task ToggleMuteAsync() => SetMuteAsync(!IsMuted);
 
-    private async Task SendAsync(string command, double? seekSeconds = null, int? volume = null, bool? muted = null)
+    /// <summary>
+    /// Runs one command against the session and reports a refusal in the page.
+    /// </summary>
+    /// <remarks>
+    /// A rejected command is a normal outcome - Seek before any media was set, for instance - so it
+    /// is shown as an error line rather than thrown into the UI event that triggered it. The session
+    /// publishes the resulting state itself, so nothing has to be re-read here.
+    /// </remarks>
+    private async Task RunAsync(string operation, Func<CancellationToken, Task> command)
     {
-        if (!IsConnected)
+        try
         {
-            // Reconnect on demand: the service may have been restarted while the window was open.
-            await InitializeAsync().ConfigureAwait(true);
-            if (!IsConnected)
-            {
-                return;
-            }
+            await command(_lifetime.Token).ConfigureAwait(true);
         }
-
-        var snapshot = await _client.SendAsync(command, seekSeconds, volume, muted).ConfigureAwait(true);
-        if (snapshot is null)
+        catch (OperationCanceledException)
         {
-            ReportError("后台服务没有响应，请检查服务是否仍在运行。");
-            ApplyConnection(false);
-            return;
         }
-
-        ApplySnapshot(snapshot);
-    }
-
-    private void OnSnapshotChanged(object? sender, RendererSnapshot snapshot)
-    {
-        // Raised on the pipe thread: never touch XAML from here.
-        _dispatcher.TryEnqueue(() => ApplySnapshot(snapshot));
+        catch (Exception ex)
+        {
+            ReportError(ex.Message);
+            DiagnosticsLog.Write($"{operation} failed: {ex.Message}");
+        }
     }
 
     private void OnFirewallChanged(object? sender, EventArgs e)
@@ -280,77 +306,6 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(FirewallWarningText));
     }
 
-    private void OnClientFaulted(object? sender, string reason)
-    {
-        _dispatcher.TryEnqueue(() =>
-        {
-            ApplyConnection(false);
-            ReportError(reason);
-            StartReconnectLoop();
-        });
-    }
-
-    /// <summary>
-    /// Retries the service while the page is open, so a restarted service comes back on its own.
-    /// </summary>
-    /// <remarks>
-    /// Only one loop runs at a time: a burst of faults (pipe dropped and a failed restart) must not
-    /// spawn one retry loop per event.
-    /// </remarks>
-    private void StartReconnectLoop()
-    {
-        if (_disposed || Interlocked.Exchange(ref _reconnectRunning, 1) == 1)
-        {
-            return;
-        }
-
-        _ = Task.Run(ReconnectLoopAsync);
-    }
-
-    private async Task ReconnectLoopAsync()
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(ReconnectInterval);
-            while (await timer.WaitForNextTickAsync(_lifetime.Token).ConfigureAwait(false))
-            {
-                if (IsConnected)
-                {
-                    return;
-                }
-
-                bool connected;
-                try
-                {
-                    connected = await _client.ConnectAsync(startIfMissing: true, _lifetime.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-
-                if (!connected)
-                {
-                    continue;
-                }
-
-                var snapshot = _client.Snapshot;
-                _dispatcher.TryEnqueue(() =>
-                {
-                    ApplyConnection(true);
-                    ApplySnapshot(snapshot);
-                });
-                return;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _reconnectRunning, 0);
-        }
-    }
 
     private void ApplyConnection(bool connected)
     {
@@ -377,48 +332,39 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         ? InfoBarSeverity.Informational
         : InfoBarSeverity.Warning;
 
-    private void ApplySnapshot(RendererSnapshot snapshot)
+    private void ApplyStatus(PlaybackStatus status)
     {
         IsConnected = true;
         NotifyFirewallChanged();
 
-        var uiBuild = typeof(MainPageViewModel).Assembly.GetName().Version?.ToString(3);
-        ServiceBuildMismatch = snapshot.ServiceBuild is null
-            || (uiBuild is not null && snapshot.ServiceBuild != uiBuild);
-
-        ServiceText = _serviceBuildMismatch
-            ? $"后台服务：版本不一致（服务 {snapshot.ServiceBuild ?? "旧版本"} / 界面 {uiBuild ?? "?"}）· 请在设置页重启后台服务"
-            : snapshot.DiscoveryActive
-                ? $"后台服务：已连接 · 局域网发现已开启（{snapshot.DeviceName ?? "DlnRenderer"}）"
-                : $"后台服务：已连接 · 发现未开启（{snapshot.DeviceName ?? "DlnRenderer"}）";
+        var deviceName = App.Settings.DeviceName;
+        ServiceText = App.Renderer?.DiscoveryActive == true
+            ? $"后台服务：已连接 · 局域网发现已开启（{deviceName}）"
+            : $"后台服务：已连接 · 发现未开启（{deviceName}）";
 
         OnPropertyChanged(nameof(ServiceSeverity));
 
-        var status = snapshot.Playback;
         var media = status.Media;
 
-        EngineText = snapshot.Engine is { } engineId
-            ? $"播放内核 {PlaybackEngineInfo.DisplayName(PlaybackEngineInfo.FromId(engineId))}"
-            : string.Empty;
+        EngineText = $"播放内核 {PlaybackEngineInfo.DisplayName(App.Settings.PlaybackEngine)}";
 
         HasMedia = media is not null;
         IsPlaying = status.State == PlaybackState.Playing;
 
-        // The same verdict the service uses to show its presentation window: a picture is on screen
-        // from the moment a video starts until Stop or an error. The page needs it for two things -
-        // the floating transport bar, and hiding its own standby panel, which is not reliably
-        // covered by the picture in embedded mode.
+        // The same verdict the presenter uses to show its window: a picture is on screen from the
+        // moment a video starts until Stop or an error. The page needs it to hide its own standby
+        // panel, which the picture does not cover in embedded mode.
         ShowsVideo = PicturePresentation.IsPictureOnScreen(status);
 
         (StatusText, StatusGlyph) = status.State switch
         {
-            PlaybackState.Playing => ("播放中", "\uE768"),
-            PlaybackState.Paused => ("已暂停", "\uE769"),
-            PlaybackState.Buffering => ("缓冲中", "\uE895"),
-            PlaybackState.Transitioning => ("正在加载", "\uE895"),
-            PlaybackState.Error => ("播放错误", "\uE783"),
-            PlaybackState.Stopped => (HasMedia ? "已停止" : "待机", "\uE71A"),
-            _ => ("待机", "\uE71A"),
+            PlaybackState.Playing => ("播放中", ""),
+            PlaybackState.Paused => ("已暂停", ""),
+            PlaybackState.Buffering => ("缓冲中", ""),
+            PlaybackState.Transitioning => ("正在加载", ""),
+            PlaybackState.Error => ("播放错误", ""),
+            PlaybackState.Stopped => (HasMedia ? "已停止" : "待机", ""),
+            _ => ("待机", ""),
         };
 
         TitleText = media?.Title ?? media?.MediaUri.ToString() ?? "未加载媒体";
@@ -430,8 +376,8 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         {
             MediaKind.Video => "视频 · 画面显示在渲染器窗口中",
             MediaKind.Audio => "音频",
-            _ => snapshot.DiscoveryActive
-                ? $"等待投屏 · 设备名 {snapshot.DeviceName ?? "DlnRenderer"}"
+            _ => App.Renderer?.DiscoveryActive == true
+                ? $"等待投屏 · 设备名 {deviceName}"
                 : "等待 DLNA 控制端推送媒体",
         };
 
@@ -459,16 +405,9 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             ErrorText = string.Empty;
         }
 
-        if (!string.IsNullOrWhiteSpace(snapshot.LastError))
-        {
-            ReportError(snapshot.LastError);
-        }
-
-        RefreshFirewall(snapshot.ControlUrl);
-
-        DiagnosticsLog.Write(
-            $"snapshot state={status.State} kind={status.MediaKind} pos={status.Position} dur={status.Duration} discovery={snapshot.DiscoveryActive}");
+        RefreshFirewall(App.Renderer?.ControlUrl);
     }
+
 
     /// <summary>
     /// Probes the firewall once the service names its real port, and again if that port changes
@@ -525,6 +464,18 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Shows why the renderer could not start. Distinct from <see cref="ReportError"/> only in
+    /// wording: a failed startup also leaves the connection state false, which the banner reflects.
+    /// </summary>
+    public void ReportStartupFailure(string message)
+    {
+        IsConnected = false;
+        ServiceText = "后台服务：启动失败";
+        OnPropertyChanged(nameof(ServiceSeverity));
+        ReportError($"后台服务启动失败：{message}");
+    }
+
     private void ReportError(string message)
     {
         HasError = true;
@@ -538,15 +489,23 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             : value.ToString(@"mm\:ss", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// Detaches from the shared client. The client itself is owned by <see cref="App"/> and must
-    /// outlive the page, otherwise navigating to settings would drop the tray's connection.
+    /// Detaches from the session. The session itself is owned by <see cref="App"/> and outlives the
+    /// page, otherwise navigating to settings would stop the window from updating on return.
     /// </summary>
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
-        _client.SnapshotChanged -= OnSnapshotChanged;
-        _client.RequestRejected -= OnRequestRejected;
-        _client.Faulted -= OnClientFaulted;
+
+        if (_session is { } session)
+        {
+            session.TransportEventRaised -= OnStatusChanged;
+        }
+
         App.Firewall.Changed -= OnFirewallChanged;
 
         // Cancelled but not disposed: an in-flight connection attempt may still read the token, and

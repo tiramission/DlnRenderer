@@ -1,6 +1,6 @@
-using DlnRenderer.Core.Ipc;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Settings;
+using DlnRenderer.Service.Hosting;
 using DlnRenderer.Services;
 using Microsoft.UI.Xaml;
 
@@ -8,14 +8,20 @@ namespace DlnRenderer;
 
 /// <summary>
 /// Application entry point. Owns the long-lived pieces the window, the tray icon and the settings
-/// page share: the settings snapshot and the single service connection.
+/// page share: the settings snapshot and the renderer.
 /// </summary>
+/// <remarks>
+/// The renderer runs in this process. It used to be a separate executable reached over a named pipe,
+/// but the only reason for that split - "closing the window must not stop playback" - is already
+/// covered by the tray icon keeping the process alive. See <see cref="RendererHost"/> for what the
+/// split cost.
+/// </remarks>
 public partial class App : Application
 {
     /// <summary>The main application window.</summary>
     public static Window Window { get; private set; } = null!;
 
-    /// <summary>The UI thread dispatcher; used to marshal pipe callbacks onto the UI thread.</summary>
+    /// <summary>The UI thread dispatcher; used to marshal renderer callbacks onto the UI thread.</summary>
     public static Microsoft.UI.Dispatching.DispatcherQueue DispatcherQueue { get; private set; } = null!;
 
     /// <summary>The native window handle (HWND).</summary>
@@ -23,19 +29,33 @@ public partial class App : Application
 
     public static MainWindow? MainWindow { get; private set; }
 
-    /// <summary>Settings as last loaded or saved. The service reloads the file on its own start.</summary>
+    /// <summary>Settings as last loaded or saved.</summary>
     public static RendererSettings Settings { get; private set; } = RendererSettings.Default;
 
     public static SettingsStore SettingsStore { get; } = new();
 
-    /// <summary>One pipe connection shared by the window, the tray icon and the settings page.</summary>
-    public static ServiceClient Client { get; private set; } = null!;
+    /// <summary>
+    /// The renderer, once started. Null while startup is in flight and after shutdown, so callers
+    /// must not assume it is reachable at construction time.
+    /// </summary>
+    public static RendererHost? Renderer { get; private set; }
+
+    /// <summary>The playback session the UI binds to, or null before startup completed.</summary>
+    public static RendererSession? Session => Renderer?.Session;
 
     /// <summary>
     /// Whether the firewall lets control points reach us. Discovery needs inbound rules that no
     /// manifest capability can create, so both pages read this one probe.
     /// </summary>
     public static FirewallMonitor Firewall { get; private set; } = null!;
+
+    /// <summary>
+    /// Dated file the renderer writes to. Separate from <see cref="DiagnosticsLog"/>, which is
+    /// silent unless a path is given: the renderer always has something worth recording (device
+    /// description, SSDP state, rejected media), and losing it would make a failed cast
+    /// undiagnosable.
+    /// </summary>
+    private static ServiceLog? _rendererLog;
 
     internal static TrayIcon? Tray { get; private set; }
 
@@ -56,8 +76,6 @@ public partial class App : Application
         Settings = SettingsStore.Load();
 
         Firewall = new FirewallMonitor(DispatcherQueue);
-        Client = new ServiceClient();
-        Client.SnapshotChanged += OnSnapshotChanged;
 
         MainWindow = new MainWindow();
         Window = MainWindow;
@@ -69,7 +87,7 @@ public partial class App : Application
             Tray = new TrayIcon();
             Tray.OpenRequested += ShowMainWindow;
             Tray.ExitRequested += () => _ = ExitApplicationAsync();
-            Tray.SetState("DlnRenderer", "正在连接后台服务");
+            Tray.SetState("DlnRenderer", "正在启动");
         }
         catch (Exception ex)
         {
@@ -79,10 +97,46 @@ public partial class App : Application
 
         Window.Activate();
 
+        // Startup runs after the window is up so a slow renderer start cannot look like a hang: the
+        // shell appears first and the status banner reports progress.
+        _ = StartRendererAsync();
+
         // Discovery is the whole product, so ask about it before the first cast rather than when the
-        // settings page happens to be opened. The port is corrected once the service reports its
-        // control URL.
+        // settings page happens to be opened.
         _ = Firewall.RefreshAsync();
+    }
+
+    /// <summary>
+    /// Starts the renderer and publishes it. Failures are surfaced rather than thrown: a launch
+    /// handler that throws leaves the user with a window that does nothing.
+    /// </summary>
+    private static async Task StartRendererAsync()
+    {
+        try
+        {
+            _rendererLog ??= new ServiceLog(ServicePaths.NewLogFile());
+            Renderer = await RendererHost.StartAsync(Settings, WriteRendererLog).ConfigureAwait(true);
+
+            if (Renderer.Session is { } session)
+            {
+                // The tray mirrors the same status the window shows; one source, two surfaces.
+                session.TransportEventRaised += status =>
+                    DispatcherQueue.TryEnqueue(() => Tray?.SetPlaybackState(status));
+            }
+
+            Tray?.SetState("DlnRenderer", "已就绪");
+
+            // The page was constructed while this was still starting, so it is bound to nothing.
+            // Telling it now is what makes the window show playback that began before the renderer
+            // finished coming up - and without it the banner stayed on "starting" forever.
+            MainWindow?.RebindToRenderer();
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsLog.Write($"renderer start failed: {ex}");
+            Tray?.SetState("DlnRenderer", "启动失败");
+            MainWindow?.ReportStartupFailure(ex.Message);
+        }
     }
 
     /// <summary>Brings the window back from the tray.</summary>
@@ -101,8 +155,52 @@ public partial class App : Application
     public static void ReloadSettings() => Settings = SettingsStore.Load();
 
     /// <summary>
-    /// Stops the service and exits the UI. This is the only path that stops playback: closing the
-    /// window and the tray menu's "open" both leave the service running.
+    /// Disposes the renderer and starts a fresh one from the saved settings.
+    /// </summary>
+    /// <remarks>
+    /// For the settings that only a new engine can pick up - device name, playback kernel, hardware
+    /// decoding. The window and tray stay up: this restarts playback and discovery, not the app.
+    /// A cast that was playing is lost, which is the same outcome the old service restart had.
+    /// </remarks>
+    /// <returns>True when the renderer came back up.</returns>
+    public static async Task<bool> RestartRendererAsync()
+    {
+        if (Renderer is { } previous)
+        {
+            Renderer = null;
+
+            try
+            {
+                await previous.DisposeAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                DiagnosticsLog.Write($"renderer stop before restart failed: {ex.Message}");
+            }
+        }
+
+        Settings = SettingsStore.Load();
+
+        try
+        {
+            _rendererLog ??= new ServiceLog(ServicePaths.NewLogFile());
+            Renderer = await RendererHost.StartAsync(Settings, WriteRendererLog).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsLog.Write($"renderer restart failed: {ex}");
+            Tray?.SetState("DlnRenderer", "启动失败");
+            return false;
+        }
+
+        Tray?.SetState("DlnRenderer", "已就绪");
+        MainWindow?.RebindToRenderer();
+        return true;
+    }
+
+    /// <summary>
+    /// Stops the renderer and exits. This is the only path that stops playback: closing the window
+    /// hides it, and the tray menu's "open" brings it back.
     /// </summary>
     public static async Task ExitApplicationAsync()
     {
@@ -113,29 +211,36 @@ public partial class App : Application
 
         IsExiting = true;
 
-        try
-        {
-            if (Client.IsConnected)
-            {
-                await Client.SendAsync(IpcCommands.Shutdown).ConfigureAwait(true);
-            }
-        }
-        catch (Exception ex)
-        {
-            DiagnosticsLog.Write($"shutdown request failed: {ex.Message}");
-        }
-
         Tray?.Dispose();
         Tray = null;
 
-        await Client.DisposeAsync().ConfigureAwait(true);
+        if (Renderer is { } renderer)
+        {
+            Renderer = null;
+
+            try
+            {
+                await renderer.DisposeAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                DiagnosticsLog.Write($"renderer shutdown failed: {ex.Message}");
+            }
+        }
+
+        _rendererLog?.Dispose();
+        _rendererLog = null;
 
         MainWindow?.Close();
         Current.Exit();
     }
 
-    private static void OnSnapshotChanged(object? sender, RendererSnapshot snapshot)
-        => DispatcherQueue.TryEnqueue(() => Tray?.SetPlaybackState(snapshot.Playback));
+    /// <summary>Sends a renderer line to its own log and to the diagnostic log when that is on.</summary>
+    private static void WriteRendererLog(string message)
+    {
+        _rendererLog?.Write(message);
+        DiagnosticsLog.Write(message);
+    }
 
     private static string? GetOptionValue(string[] commandLine, string name)
     {

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using DlnRenderer.Core.Ipc;
+using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Settings;
 
@@ -62,23 +62,4 @@ public sealed class PlaybackEngineTests
         Assert.Equal(PlaybackEngine.Mpv, PlaybackEngineInfo.FromId("kodi"));
     }
 
-    [Fact]
-    public void Snapshot_engine_is_optional_on_the_wire()
-    {
-        // A service built before the field sends no Engine at all; the message must still parse.
-        var old = JsonSerializer.Deserialize<RendererSnapshot>(
-            """{"playback":{"state":"stopped"},"deviceName":"DlnRenderer"}""",
-            IpcJson.Options);
-        Assert.Null(old!.Engine);
-
-        var snapshot = new RendererSnapshot
-        {
-            DeviceName = "DlnRenderer",
-            Engine = PlaybackEngineInfo.Id(PlaybackEngine.Vlc),
-        };
-        var roundTrip = JsonSerializer.Deserialize<RendererSnapshot>(
-            JsonSerializer.Serialize(snapshot, IpcJson.Options), IpcJson.Options);
-
-        Assert.Equal("vlc", roundTrip!.Engine);
-    }
 }

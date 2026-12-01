@@ -1,5 +1,4 @@
 using DlnRenderer.Core.Interfaces;
-using DlnRenderer.Core.Ipc;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Dlna;
 using DlnRenderer.Dlna.AvTransport;
@@ -11,7 +10,7 @@ namespace DlnRenderer.Service.Hosting;
 /// Bridges the DLNA protocol layer, the IPC layer and the active playback engine (libmpv or libvlc).
 /// This is the only place that knows all three, and it is the single writer of renderer state.
 /// </summary>
-public sealed class RendererSession : ITransportRenderer, IRendererControl, IAsyncDisposable
+public sealed class RendererSession : ITransportRenderer, IAsyncDisposable
 {
     private readonly IMediaPlayer _player;
     private readonly string _engineId;
@@ -60,16 +59,14 @@ public sealed class RendererSession : ITransportRenderer, IRendererControl, IAsy
         _player.StatusChanged += OnPlayerStatusChanged;
     }
 
-    /// <summary>Raised on the player's event thread whenever the published snapshot changes.</summary>
-    public event Action<RendererSnapshot>? SnapshotChanged;
-
     /// <summary>
     /// Raised when AVTransport state that GENA subscribers care about changed (transport state,
     /// status, duration) or when the current medium was replaced.
     /// </summary>
     /// <remarks>
-    /// Separate from <see cref="SnapshotChanged"/> because the IPC snapshot also changes on every
-    /// position update, while eventing must stay proportional to real state changes.
+    /// Deliberately proportional to real state changes: position updates arrive several times a
+    /// second and must not become GENA notifications. The UI subscribes to the player's own status
+    /// for smooth progress, so this event is only for what a control point has to be told.
     /// </remarks>
     public event Action<PlaybackStatus>? TransportEventRaised;
 
@@ -156,32 +153,6 @@ public sealed class RendererSession : ITransportRenderer, IRendererControl, IAsy
             VideoWindowPolicy.Decide(status, requested, lastKnownVideo, playbackStarted)
                 == VideoWindowMode.Shown);
     }
-
-    public RendererSnapshot GetSnapshot()
-    {
-        PlaybackStatus status;
-        string? error;
-        lock (_stateGate)
-        {
-            status = _status;
-            error = _lastError;
-        }
-
-        return new RendererSnapshot
-        {
-            Playback = status,
-            DeviceName = _options.FriendlyName,
-            DiscoveryActive = DiscoveryActive,
-            ControlUrl = ControlUrl,
-            LastError = error,
-            Engine = _engineId,
-            ServiceBuild = BuildVersion,
-        };
-    }
-
-    /// <summary>Build of the running service, so the UI can tell a stale service from a broken one.</summary>
-    private static readonly string BuildVersion =
-        typeof(RendererSession).Assembly.GetName().Version?.ToString(3) ?? "unknown";
 
     public async Task LoadAsync(Uri uri, string? metadataXml, CancellationToken cancellationToken)
     {
@@ -480,6 +451,22 @@ public sealed class RendererSession : ITransportRenderer, IRendererControl, IAsy
     public Task SetMuteAsync(bool muted, CancellationToken cancellationToken)
         => ExecuteAsync("mute", () => _player.SetMuteAsync(muted, cancellationToken), cancellationToken);
 
+    /// <summary>
+    /// The last status the session published, without asking the player.
+    /// </summary>
+    /// <remarks>
+    /// For the UI, which binds at construction time and needs a value before the next player event
+    /// arrives. Asynchronous callers should use <see cref="GetStatusAsync"/>, which re-reads the
+    /// player and filters out events that describe media it no longer serves.
+    /// </remarks>
+    public PlaybackStatus GetStatus()
+    {
+        lock (_stateGate)
+        {
+            return _status;
+        }
+    }
+
     /// <summary>Player volume (0-100) read from the player, not the Windows mixer.</summary>
     public async Task<int> GetVolumeAsync(CancellationToken cancellationToken)
     {
@@ -668,7 +655,6 @@ public sealed class RendererSession : ITransportRenderer, IRendererControl, IAsy
                 == VideoWindowMode.Shown);
 
         _log($"player status {status.State} kind={status.MediaKind} pos={status.Position.TotalSeconds:F1} error={status.ErrorMessage}");
-        SnapshotChanged?.Invoke(GetSnapshot());
 
         // Eventing is fed from the same status the IPC snapshot and the overlay use, so a subscriber
         // can never be told something the renderer itself does not believe.

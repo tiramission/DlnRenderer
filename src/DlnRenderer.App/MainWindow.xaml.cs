@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using DlnRenderer.Core.Ipc;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Services;
 using Microsoft.UI.Windowing;
@@ -45,6 +44,33 @@ public sealed partial class MainWindow : Window
                 Navigation.SelectedItem = item;
                 return;
             }
+        }
+    }
+
+    /// <summary>
+    /// Tells the player page that a new renderer session exists.
+    /// </summary>
+    /// <remarks>
+    /// Restarting the renderer replaces the session object, so every view bound to the old one is
+    /// stale. The page is asked to re-attach rather than rebuilt: rebuilding would drop the user's
+    /// scroll position and re-run every x:Bind for no visible reason.
+    /// </remarks>
+    public void RebindToRenderer()
+    {
+        if (RootFrame.Content is MainPage page)
+        {
+            page.RebindToRenderer();
+        }
+    }
+
+    /// <summary>
+    /// Surfaces a renderer startup failure instead of leaving a window that silently does nothing.
+    /// </summary>
+    public void ReportStartupFailure(string message)
+    {
+        if (RootFrame.Content is MainPage page)
+        {
+            page.ReportStartupFailure(message);
         }
     }
 
@@ -100,23 +126,7 @@ public sealed partial class MainWindow : Window
     /// and is answered with the fullscreen overlay, which is not what opening the settings page is.
     /// </remarks>
     private static void SuspendVideoPresentation()
-    {
-        _ = SendSuspendedTargetAsync();
-    }
-
-    private static async Task SendSuspendedTargetAsync()
-    {
-        try
-        {
-            await App.Client.SendAsync(
-                IpcCommands.SetVideoTarget,
-                videoTarget: new VideoTarget { Mode = App.Settings.DisplayMode, Enabled = false });
-        }
-        catch (Exception ex)
-        {
-            DiagnosticsLog.Write($"suspend video target failed: {ex.Message}");
-        }
-    }
+        => App.Session?.SetVideoTarget(new VideoTarget { Mode = App.Settings.DisplayMode, Enabled = false });
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint

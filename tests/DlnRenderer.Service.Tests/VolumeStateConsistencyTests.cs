@@ -46,10 +46,10 @@ public class VolumeStateConsistencyTests
         Assert.Equal(values[^1], player);
 
         await WaitUntil(
-            () => ctx.Session.GetSnapshot().Playback.Volume == player,
+            () => ctx.Session.GetStatus().Volume == player,
             "snapshot matches the player",
             ctx.LogPath);
-        Assert.Equal(player, ctx.Session.GetSnapshot().Playback.Volume);
+        Assert.Equal(player, ctx.Session.GetStatus().Volume);
     }
 
     [MpvFact]
@@ -96,11 +96,11 @@ public class VolumeStateConsistencyTests
         await using var ctx = await SessionContext.CreateAsync();
 
         await ctx.Player.SetMuteAsync(true, CancellationToken.None);
-        await WaitUntil(() => ctx.Session.GetSnapshot().Playback.Muted, "snapshot sees mute", ctx.LogPath);
+        await WaitUntil(() => ctx.Session.GetStatus().Muted, "snapshot sees mute", ctx.LogPath);
 
         var soapMute = await ctx.SoapGetAsync("GetMute", "<InstanceID>0</InstanceID><Channel>Master</Channel>");
 
-        Assert.True(ctx.Session.GetSnapshot().Playback.Muted);
+        Assert.True(ctx.Session.GetStatus().Muted);
         Assert.Equal("1", soapMute);
     }
 

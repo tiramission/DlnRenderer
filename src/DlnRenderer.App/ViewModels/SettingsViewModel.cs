@@ -1,6 +1,5 @@
 using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
-using DlnRenderer.Core.Ipc;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Network;
 using DlnRenderer.Core.Settings;
@@ -452,7 +451,14 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(CanAllowDiscovery));
     }
 
-    /// <summary>Stops and starts the service so the saved settings take effect.</summary>
+    /// <summary>
+    /// Restarts the renderer so saved settings that are read at startup take effect.
+    /// </summary>
+    /// <remarks>
+    /// Settings that only a fresh engine can apply - device name, playback kernel, hardware decoding -
+    /// used to need a separate service process restarted. Both halves are in this process now, so
+    /// the renderer is disposed and started again in place; the window and the tray stay up.
+    /// </remarks>
     public async Task RestartServiceAsync()
     {
         if (Busy)
@@ -463,27 +469,12 @@ public sealed class SettingsViewModel : ObservableObject
         Busy = true;
         try
         {
-            Show("正在重启后台服务…", isError: false);
+            Show("正在重启播放器…", isError: false);
 
-            try
-            {
-                if (App.Client.IsConnected)
-                {
-                    await App.Client.SendAsync(IpcCommands.Shutdown);
-                }
-            }
-            catch (Exception ex)
-            {
-                DiagnosticsLog.Write($"settings restart: shutdown failed: {ex.Message}");
-            }
-
-            // The service needs a moment to release the pipe and its ports.
-            await Task.Delay(1500);
-
-            var connected = await App.Client.ConnectAsync(startIfMissing: true);
+            var restarted = await App.RestartRendererAsync().ConfigureAwait(true);
             Show(
-                connected ? "后台服务已重启，新设置已生效。" : "后台服务未能重启，请检查服务日志。",
-                isError: !connected);
+                restarted ? "播放器已重启，新设置已生效。" : "播放器未能重启，请查看诊断日志。",
+                isError: !restarted);
         }
         finally
         {
@@ -499,30 +490,17 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Pushes the display mode to the running service.
+    /// Pushes the display mode to the running renderer.
     /// </summary>
     /// <remarks>
-    /// Deliberately best-effort: the mode is persisted either way, and a service that is restarting
-    /// reads it from the settings file on its own start. Failing the save because the pipe is down
-    /// would block a change the user can see applied the next time the window reports its geometry.
+    /// Deliberately best-effort: the mode is persisted either way, and the next geometry report from
+    /// the page carries it anyway. Failing the save because the presenter is momentarily unavailable
+    /// would block a change the user can see applied a moment later.
     /// </remarks>
-    private static async Task ApplyDisplayModeAsync(DisplayMode mode)
+    private static Task ApplyDisplayModeAsync(DisplayMode mode)
     {
-        try
-        {
-            if (!App.Client.IsConnected)
-            {
-                return;
-            }
-
-            await App.Client.SendAsync(
-                IpcCommands.SetVideoTarget,
-                videoTarget: new VideoTarget { Mode = mode });
-        }
-        catch (Exception ex)
-        {
-            DiagnosticsLog.Write($"apply display mode failed: {ex.Message}");
-        }
+        App.Session?.SetVideoTarget(new VideoTarget { Mode = mode });
+        return Task.CompletedTask;
     }
 
     public void DismissStatus() => HasStatus = false;

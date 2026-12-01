@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
-using DlnRenderer.Core.Ipc;
 using DlnRenderer.Core.Models;
 
 namespace DlnRenderer.Service.Hosting;

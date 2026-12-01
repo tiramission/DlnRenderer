@@ -4,8 +4,8 @@
 #   1. the package is installed and its manifest is per-user (no SCM service registered);
 #   2. the UI starts from the package and stays up (a missing Windows App Runtime dependency
 #      makes it die at once with REGDB_E_CLASSNOTREG, with no window and no tray icon);
-#   3. the UI started the renderer service, and that service runs in the user's own session -
-#      session 0 has no desktop, so libmpv could not create a swapchain and a cast shows no video;
+#   3. exactly one DlnRenderer process exists - the renderer is a library inside the UI now, so a
+#      second process would mean the old split survived the merge;
 #   4. the control plane answers from the installed copy.
 #
 # Usage:
@@ -87,31 +87,38 @@ $crashes = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; 
 if ($crashes) { Write-Bad "the UI crashed $(@($crashes).Count) time(s) since launch (see the Application event log)" }
 else { Write-Ok 'no DlnRenderer crash events since launch' }
 
-# --- 3. Service in the user's session -------------------------------------------------------
-Write-Step 'renderer service'
-$service = $null
-$deadline = (Get-Date).AddSeconds($WaitSeconds)
-while ((Get-Date) -lt $deadline -and $null -eq $service) {
-    $service = Get-Process -Name 'DlnRenderer.Service' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $service) { Start-Sleep -Seconds 1 }
-}
+# --- 3. One process ------------------------------------------------------------------------
+Write-Step 'process count'
+$processes = @(Get-Process -Name 'DlnRenderer' -ErrorAction SilentlyContinue)
 
-if ($null -eq $service) {
-    Write-Bad 'the UI did not start DlnRenderer.Service'
+if ($processes.Count -eq 0) {
+    Write-Bad 'no DlnRenderer process is running'
 }
-else {
-    Write-Ok "service running (pid $($service.Id), session $($service.SessionId))"
-    if ($service.SessionId -eq 0) {
-        Write-Bad 'the service runs in session 0, which has no desktop: video cannot be shown'
+elseif ($processes.Count -eq 1) {
+    $p = $processes[0]
+    Write-Ok "one DlnRenderer process (pid $(.Id), session $(.SessionId))"
+    if ($p.SessionId -eq 0) {
+        Write-Bad 'the process runs in session 0, which has no desktop: video cannot be shown'
     }
     else {
-        Write-Ok 'service runs in an interactive user session (video window possible)'
+        Write-Ok 'running in an interactive user session (video window possible)'
     }
+}
+else {
+    Write-Bad "$(.Count) DlnRenderer processes are running; the merge left a second one"
+}
+
+$leftoverService = Get-Process -Name 'DlnRenderer.Service' -ErrorAction SilentlyContinue
+if ($leftoverService) {
+    Write-Bad 'a DlnRenderer.Service process is still running; the package should no longer contain one'
+}
+else {
+    Write-Ok 'no separate renderer process'
 }
 
 # --- 4. Control plane -----------------------------------------------------------------------
 Write-Step 'discovery and control plane'
-if ($null -ne $service) {
+if ($processes.Count -ge 1) {
     $description = "http://127.0.0.1:$Port/description.xml"
     try {
         $response = Invoke-WebRequest -Uri $description -TimeoutSec 10 -ErrorAction Stop
@@ -127,7 +134,7 @@ if ($null -ne $service) {
     }
 }
 else {
-    Write-Host '  skip service is not running'
+    Write-Host '  skip no DlnRenderer process is running'
 }
 
 if ($Stop) {

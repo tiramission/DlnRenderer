@@ -1,4 +1,3 @@
-using DlnRenderer.Core.Ipc;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Services;
 using DlnRenderer.ViewModels;
@@ -48,10 +47,15 @@ public sealed partial class MainPage : Page
     /// <summary>Last geometry sent, so a burst of layout passes costs one message.</summary>
     private VideoTarget? _reportedTarget;
 
-    public MainPageViewModel ViewModel { get; } = new();
+    public MainPageViewModel ViewModel { get; }
 
     public MainPage()
     {
+        // Constructed before InitializeComponent so the XAML's x:Bind targets exist when the first
+        // binding pass runs. The renderer may still be starting, in which case the view model has no
+        // session yet and reports "starting" until RebindToRenderer attaches one.
+        ViewModel = new MainPageViewModel();
+
         InitializeComponent();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -140,7 +144,7 @@ public sealed partial class MainPage : Page
         // The authoritative suspend is sent from MainWindow's navigation handler, before the new page
         // appears. This one only has to agree with it - sending it twice is harmless, relying on the
         // framework's unload/load ordering was not.
-        _ = SendVideoTargetAsync(new VideoTarget
+        SendVideoTarget(new VideoTarget
         {
             Mode = App.Settings.DisplayMode,
             Enabled = false,
@@ -148,6 +152,26 @@ public sealed partial class MainPage : Page
 
         ViewModel.Dispose();
     }
+
+    /// <summary>
+    /// Re-binds the page after the settings page restarted the renderer.
+    /// </summary>
+    /// <remarks>
+    /// The session object is replaced on restart, so the old binding points at a disposed player.
+    /// The page itself is kept: only the source of status changed.
+    /// </remarks>
+    public void RebindToRenderer()
+    {
+        ViewModel.Attach(App.Session);
+
+        // The new presenter has no target yet; send the current geometry so the picture lands in the
+        // stage rather than waiting for the next layout pass.
+        ReportVideoTarget(force: true);
+    }
+
+    /// <summary>Shows why the renderer could not start, instead of a page that looks merely idle.</summary>
+    public void ReportStartupFailure(string message)
+        => ViewModel.ReportStartupFailure(message);
 
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -173,20 +197,14 @@ public sealed partial class MainPage : Page
 
         _reportedTarget = target;
 
-        _ = SendVideoTargetAsync(target);
+        SendVideoTarget(target);
     }
 
-    private async Task SendVideoTargetAsync(VideoTarget target)
+    private void SendVideoTarget(VideoTarget target)
     {
-        try
-        {
-            await App.Client.SendAsync(IpcCommands.SetVideoTarget, videoTarget: target);
-        }
-        catch (Exception ex)
-        {
-            // A dropped pipe is reported by the client itself; geometry is not worth surfacing.
-            DiagnosticsLog.Write($"video target report failed: {ex.Message}");
-        }
+        // Straight to the session: the presenter and this page are in the same process, so the
+        // rectangle is handed over rather than negotiated.
+        App.Session?.SetVideoTarget(target);
     }
 
     /// <summary>

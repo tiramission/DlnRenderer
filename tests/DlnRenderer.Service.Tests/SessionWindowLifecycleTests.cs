@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using DlnRenderer.Core.Ipc;
+using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Dlna;
 using DlnRenderer.Player.Mpv;
@@ -221,13 +221,13 @@ public class SessionWindowLifecycleTests : IDisposable
         await ctx.Session.PlayAsync(CancellationToken.None);
         await WaitUntil(() => ctx.Presenter.IsVisible, "visible after play");
 
-        // The overlay decision is derived from this same snapshot model, so they cannot disagree.
-        var snapshot = ctx.Session.GetSnapshot();
-        Assert.NotEqual(PlaybackState.Stopped, snapshot.Playback.State);
+        // The overlay decision is derived from this same status, so the two cannot disagree.
+        var status = ctx.Session.GetStatus();
+        Assert.NotEqual(PlaybackState.Stopped, status.State);
         Assert.True(ctx.Presenter.IsVisible);
 
         await ctx.Session.StopAsync(CancellationToken.None);
-        await WaitUntil(() => ctx.Session.GetSnapshot().Playback.State == PlaybackState.Stopped, "stopped snapshot");
+        await WaitUntil(() => ctx.Session.GetStatus().State == PlaybackState.Stopped, "stopped snapshot");
         await WaitUntil(() => !ctx.Presenter.IsVisible, "hidden after stop");
     }
 
@@ -252,12 +252,12 @@ public class SessionWindowLifecycleTests : IDisposable
         var media = CreateVideo();
         await ctx.Session.LoadAsync(new Uri(media), Didl(media), CancellationToken.None);
         await WaitUntil(
-            () => ctx.Session.GetSnapshot().Playback.State == PlaybackState.Paused,
+            () => ctx.Session.GetStatus().State == PlaybackState.Paused,
             "media loaded and paused");
 
         await ctx.Session.PlayAsync(CancellationToken.None);
         await WaitUntil(
-            () => ctx.Session.GetSnapshot().Playback.State == PlaybackState.Playing,
+            () => ctx.Session.GetStatus().State == PlaybackState.Playing,
             "playing");
         await WaitUntil(() => ctx.Presenter.IsVisible, "visible after play");
         Assert.Equal("fullscreen", ctx.Presenter.PresentationState);

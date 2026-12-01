@@ -117,20 +117,9 @@ else {
 # -p:PublishTrimmed=false: the App project trims in non-Debug configurations, and trimming
 # requires a self-contained publish (NETSDK1102).
 #
-# Both executables are published separately and then staged together. The App project copies the
-# service exe into its build output but NOT into its publish output (the WinUI packaging pipeline
-# computes its own file list), so 'winapp package' would otherwise receive a folder without
-# DlnRenderer.Service.exe - the package would install and then have no service binary to launch.
-# Staging explicitly, then asserting the files are inside the .msix in step 5, is what makes that
-# failure impossible to ship.
+# One executable. The renderer is a library inside the app now, so there is no second publish and
+# nothing to stage by hand: whatever the app publishes is what the package contains.
 $publishDir = Join-Path $repoRoot "artifacts\msix\publish-$Arch"
-$serviceProject = Join-Path $repoRoot 'src\DlnRenderer.Service\DlnRenderer.Service.csproj'
-
-Write-Step "publishing DlnRenderer.Service ($Configuration, win-$Arch)"
-& dotnet publish $serviceProject `
-    -c $Configuration -a $Arch --self-contained false `
-    -o $publishDir --nologo -v q
-if ($LASTEXITCODE -ne 0) { throw "service publish failed" }
 
 Write-Step "publishing DlnRenderer.App ($Configuration, win-$Arch)"
 & dotnet publish $appProject `
@@ -138,8 +127,7 @@ Write-Step "publishing DlnRenderer.App ($Configuration, win-$Arch)"
     -o $publishDir --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "app publish failed" }
 
-# libmpv is not vendored (GPL-2.0-or-later, docs/licenses.md), so it is copied in by path. The
-# service is the only process that loads it.
+# libmpv is not vendored (GPL-2.0-or-later, docs/licenses.md), so it is copied in by path.
 Copy-Item -LiteralPath $libmpv -Destination (Join-Path $publishDir 'libmpv-2.dll') -Force
 
 # The app's Assets must be loose files as well as PRI resources: the window/title-bar icon is
@@ -164,12 +152,11 @@ Write-Step "staging license and third-party notices"
 # --- 3. Verify the package layout ---------------------------------------------------
 Write-Step "verifying package layout"
 # The publish folder is exactly what ends up in the package, so this is the last cheap place to
-# catch a missing file. DlnRenderer.Service.exe and libmpv-2.dll are the two that cannot be
-# rebuilt by hand; the assets are the ones that fail silently (a packaged app whose install
-# folder lacks the .ico falls back to a stock icon and the tray icon becomes generic).
+# catch a missing file. libmpv-2.dll is the one that cannot be rebuilt by hand; the assets are
+# the ones that fail silently (a packaged app whose install folder lacks the .ico falls back to a
+# stock icon and the tray icon becomes generic).
 $required = @(
     'DlnRenderer.exe',
-    'DlnRenderer.Service.exe',
     'libmpv-2.dll',
     'libvlc\win-x64\libvlc.dll',
     'libvlc\win-x64\libvlccore.dll',
@@ -316,12 +303,12 @@ if ($makeappx) {
 
     # Files, not just declarations: the app loads the icon and libmpv from its install folder at
     # runtime, and a package that silently dropped them would install fine and then misbehave.
-    $inPackage = @('DlnRenderer.exe', 'DlnRenderer.Service.exe', 'libmpv-2.dll', 'Assets\AppIcon.ico')
+    $inPackage = @('DlnRenderer.exe', 'libmpv-2.dll', 'Assets\AppIcon.ico')
     $missingInPackage = $inPackage | Where-Object { -not (Test-Path -LiteralPath (Join-Path $extracted $_)) }
     if ($missingInPackage) {
         throw "the package is missing files the app loads at runtime: $($missingInPackage -join ', ')"
     }
-    Write-Host "  package contents: ui, service, libmpv and app icon all present" -ForegroundColor Green
+    Write-Host "  package contents: ui, libmpv and app icon all present" -ForegroundColor Green
 }
 else {
     # Failing here rather than warning: a package nobody unpacked is a package nobody verified, and

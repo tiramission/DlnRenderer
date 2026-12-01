@@ -81,7 +81,7 @@ public sealed class FirewallMonitor
     public async Task<(bool Succeeded, string Message)> AllowDiscoveryAsync()
     {
         var (installed, error) = await FirewallRuleInstaller
-            .InstallAsync(HttpPort, ServiceClient.ResolveServicePath(), PackageFamilyName())
+            .InstallAsync(HttpPort, Environment.ProcessPath, PackageFamilyName())
             .ConfigureAwait(true);
 
         if (!installed)
