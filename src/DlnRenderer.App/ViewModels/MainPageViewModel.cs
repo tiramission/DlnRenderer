@@ -55,6 +55,9 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     private bool _isPlaying;
     private bool _showsVideo;
     private bool _isStillImage;
+    private ImageSource? _imageSource;
+    private Uri? _imageSourceUri;
+    private Uri? _mediaUri;
     private bool _isConnected;
     private ImageSource? _coverImage;
     private Uri? _coverUri;
@@ -193,7 +196,9 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
             }
 
             OnPropertyChanged(nameof(StandbyVisibility));
-            OnPropertyChanged(nameof(VideoVisibility));
+            OnPropertyChanged(nameof(PlayerElementVisibility));
+            OnPropertyChanged(nameof(ImageVisibility));
+            OnPropertyChanged(nameof(PlayerElementVisibility));
         }
     }
 
@@ -205,10 +210,15 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         get => _isStillImage;
         private set
         {
-            if (SetProperty(ref _isStillImage, value))
+            if (!SetProperty(ref _isStillImage, value))
             {
-                OnPropertyChanged(nameof(TimelineVisibility));
+                return;
             }
+
+            OnPropertyChanged(nameof(TimelineVisibility));
+            OnPropertyChanged(nameof(ImageVisibility));
+            OnPropertyChanged(nameof(PlayerElementVisibility));
+            OnPropertyChanged(nameof(ImageSource));
         }
     }
 
@@ -226,13 +236,53 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
     public Visibility StandbyVisibility => ShowsVideo ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>
-    /// Whether the picture element is on screen.
+    /// Whether the video element is on screen.
     /// </summary>
     /// <remarks>
     /// Collapsed rather than transparent while nothing is playing: an element with no source still
     /// paints black, and a black rectangle behind the standby panel looks like a failed cast.
+    /// <para>
+    /// Hidden for still images as well. The picture element has no source then - Media Foundation
+    /// cannot open a JPEG - so leaving it visible would paint the black rectangle this comment
+    /// warns about, on top of the image.
+    /// </para>
     /// </remarks>
-    public Visibility VideoVisibility => ShowsVideo ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility PlayerElementVisibility
+        => ShowsVideo && !IsStillImage ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// Whether the still-image element is on screen.
+    /// </summary>
+    /// <remarks>
+    /// A separate element from the player, not a replacement for it: Media Foundation cannot decode
+    /// an image, while a XAML <see cref="BitmapImage"/> decodes one straight from its URI - the same
+    /// mechanism the cover art already uses. Two elements that never show at the same time is the
+    /// whole of the integration.
+    /// </remarks>
+    public Visibility ImageVisibility
+        => ShowsVideo && IsStillImage ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// The picture being cast, when the medium is a still image.
+    /// </summary>
+    /// <remarks>
+    /// Read from the same URI the control point sent. Decoded lazily by the element, so an image that
+    /// fails to decode shows nothing rather than blocking the cast.
+    /// </remarks>
+    public ImageSource? ImageSource
+    {
+        get
+        {
+            if (!IsStillImage || _imageSourceUri == _mediaUri)
+            {
+                return _imageSource;
+            }
+
+            _imageSourceUri = _mediaUri;
+            _imageSource = _mediaUri is null ? null : new BitmapImage(_mediaUri);
+            return _imageSource;
+        }
+    }
 
     public bool IsConnected { get => _isConnected; private set => SetProperty(ref _isConnected, value); }
 
@@ -435,7 +485,11 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         // A still image arrives as a one-frame video with a synthetic duration (mpv says ten
         // seconds for a JPEG), so a progress bar over it would describe a timeline that does not
         // exist and cannot be scrubbed meaningfully.
-        IsStillImage = PicturePresentation.IsStillImage(media);
+        // The URI has to be recorded before IsStillImage is set: its setter raises ImageSource, and a
+        // getter that runs while the URI is still null caches null and never retries.
+        var stillImage = PicturePresentation.IsStillImage(media);
+        _mediaUri = stillImage ? media?.MediaUri : null;
+        IsStillImage = stillImage;
 
         PositionText = Format(status.Position);
         DurationText = status.Duration is { } duration ? Format(duration) : "00:00";

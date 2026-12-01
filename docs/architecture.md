@@ -240,7 +240,7 @@ Media Foundation 没有 DLNA 需要的 `Stopped`：
 | 视频呈现 | 原生子窗口 + 几何契约 | XAML `MediaPlayerElement`，跟随布局 |
 | 全屏 | 服务端独立窗口覆盖显示器 | 暂缓提供（见 §7.4） |
 | 硬件解码 | `hwdec=auto-safe`，可查实际方式 | 无开关：WinRT `MediaPlayer` 不暴露解码方式，设置项已移除（§9.3） |
-| 格式覆盖 | FFmpeg，几乎全部 | 系统解码器，见 §9 |
+| 格式覆盖 | FFmpeg，几乎全部 | 系统解码器，见 §9；静态图片由 XAML `Image` 呈现（§9.4） |
 | 字幕 | libass，ASS/SSA 完整 | 系统字幕渲染，ASS/SSA 支持有限 |
 | 音频输出设备 | 可选 | 跟随系统默认 |
 | 包体积 | 131 MB | 见 §10 |
@@ -649,7 +649,32 @@ SCPD 中只有 `LastChange` 标记 `sendEvents="yes"`，其余变量保持 `no`�
 
 代价是真实的：驱动导致花屏时，用户没有软件解码的回退手段。这一点记录在此，不掩饰。
 
-### 9.4 字幕与多音轨（决定延后）
+### 9.4 静态图片
+
+Media Foundation **不能**打开图片：`MediaPlayer` 对 JPEG 返回 `SourceNotSupported`，WinRT 也没有
+任何图片源 API（`MediaSource` 没有 `CreateFromImageFile`，反射确认）。所以图片不走播放器。
+
+呈现由 XAML 完成：舞台里有一个 `Image` 元素与 `MediaPlayerElement` 并存，两者互斥显示。
+`BitmapImage` 能直接从 HTTP URI 解码远程图片——封面图一直就是这么做的，因此没有引入任何新依赖。
+
+播放器侧只承担三件事：
+
+| 动作 | 行为 | 原因 |
+| --- | --- | --- |
+| `LoadAsync` | 不创建源，报告 `Transitioning → Paused` | 没有流可解码，但控制端必须看到「已就绪」 |
+| `ResolveDesiredState` | 图片期间固定返回 `Paused` | 无源时 MF 报 `None`，会解析成 `Stopped`，把刚发布的 `Paused` 撤销掉 |
+| `PlayAsync` | 直接返回成功 | 控制端要求「显示这张图」，而它已经在屏幕上 |
+
+**为什么报 `PAUSED` 而不是 `PLAYING`。** 图片没有时间轴。报 `PLAYING` 会让控制端持续轮询
+`GetPositionInfo`，拿到的位置永远停在 0，看起来像卡死。`PAUSED` 是诚实的描述。
+
+界面侧 `TimelineVisibility` 依据 `PicturePresentation.IsStillImage` 隐藏进度条——这个判定
+从 mpv 时代就存在，当时是为了遮住「JPEG 被当成 10 秒视频」的假时间轴，现在语义正好对上。
+
+`SinkProtocolInfo` 因此重新声明 `image/jpeg`、`image/png`、`image/gif`、`image/bmp` 与 4 个
+JPEG/PNG 的 DLNA profile。声明和实现必须同时存在：先声明再实现会重演「声明了但播不了」。
+
+### 9.5 字幕与多音轨（决定延后）
 
 双音轨 + 内嵌字幕样片（`video-h264-dualaudio-subrip.mkv`）可播，说明引擎侧无障碍；
 但主流控制端只投单个媒体 URI，不会提供字幕 URI，AVTransport 1.0 也没有音轨选择动作。

@@ -58,7 +58,20 @@
                     x:Name="PlayerElement"
                     AreTransportControlsEnabled="False"
                     Stretch="Uniform"
-                    Visibility="{x:Bind ViewModel.VideoVisibility, Mode=OneWay}" />
+                    Visibility="{x:Bind ViewModel.PlayerElementVisibility, Mode=OneWay}" />
+
+                <!--
+                    A still image, drawn by XAML instead of the player. Media Foundation cannot open
+                    an image at all (MediaPlayer rejects it with SourceNotSupported and WinRT has no
+                    image source), while BitmapImage decodes one straight from its URI - the same
+                    thing the cover art already does. The two elements are never visible at once.
+                -->
+                <Image
+                    x:Name="StillImage"
+                    AutomationProperties.Name="投屏图片"
+                    Stretch="Uniform"
+                    Source="{x:Bind ViewModel.ImageSource, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.ImageVisibility, Mode=OneWay}" />
 
                 <!--
                     Standby: what a control point will find. The cover keeps its place in the

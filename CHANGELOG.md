@@ -59,6 +59,13 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
 
 ### 改进
 
+- **静态图片可以投屏了。** 之前是明确拒绝（Media Foundation 打不开图片），现在由 XAML 的
+  `Image` 元素呈现，与 `MediaPlayerElement` 互斥显示——`BitmapImage` 能直接从 HTTP URI 解码，
+  封面图一直就是这么做的，所以没有引入任何新依赖。播放器侧只做三件事：接受加载、报告
+  `PAUSED`（图片没有时间轴，报 `PLAYING` 会让控制端一直轮询一个永远不会动的位置）、
+  `Play` 返回成功。
+- `SinkProtocolInfo` 重新声明 `image/jpeg`、`image/png`、`image/gif`、`image/bmp` 与 4 个
+  JPEG/PNG 的 DLNA profile。声明和实现必须同时存在，先声明再实现会重演「声明了但播不了」。
 - **主页顶部的状态横幅移进控制栏。** 单进程之后「已连接」是常态、用户也无事可做，不值得
   占一整行高度。现在它是右下角一个小圆点加短语（`发现已开启 · 播放内核 Media Foundation`），
   舞台因此明显变高。**防火墙警告仍留在顶部**：它有操作按钮、出现频率低，而且是用户自己

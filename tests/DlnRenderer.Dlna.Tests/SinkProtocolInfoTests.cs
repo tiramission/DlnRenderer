@@ -101,12 +101,18 @@ public class SinkProtocolInfoTests
     }
 
     [Fact]
-    public void Still_images_are_not_declared_until_there_is_a_slideshow()
+    public void Still_images_are_declared_now_that_a_picture_can_be_shown()
     {
         var sink = Sink();
 
-        // mpv shows a still frame and immediately ends it (keep-open=no), which looks like a
-        // broken cast. Photo casting belongs with the slideshow feature, not before it.
-        Assert.DoesNotContain(":image/", sink, StringComparison.OrdinalIgnoreCase);
+        // This started as "not declared until there is a slideshow": the old engine showed a still
+        // frame and ended it immediately, which looked like a broken cast. The picture is now drawn
+        // by a XAML Image element instead of the player, so it stays up and the declaration is true.
+        // The test is inverted rather than deleted because the invariant still matters - the list must
+        // not promise photo support unless something actually displays a photo.
+        foreach (var mime in new[] { "image/jpeg", "image/png", "image/gif", "image/bmp" })
+        {
+            Assert.Contains($":{mime}:", sink, StringComparison.OrdinalIgnoreCase);
+        }
     }
 }

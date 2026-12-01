@@ -64,6 +64,17 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
     private MediaKind _detectedKind = MediaKind.Unknown;
 
     /// <summary>
+    /// Set while a still image is the current medium.
+    /// </summary>
+    /// <remarks>
+    /// An image is presented by the UI, so this player holds no source at all. Its own session then
+    /// reports <c>None</c>, which would resolve to Stopped and undo the state the load published -
+    /// the control point would see the picture appear and immediately disappear. This flag keeps the
+    /// resolved state at Paused while an image is what is on screen.
+    /// </remarks>
+    private bool _stillImage;
+
+    /// <summary>
     /// Drives position updates while the medium is playing.
     /// </summary>
     /// <remarks>
@@ -144,22 +155,33 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
             throw new ArgumentException("Media URI must be absolute.", nameof(media));
         }
 
-        // A still image cannot be played, and saying so beats letting Media Foundation fail with
-        // a bare HRESULT. Measured: MediaPlayer rejects a JPEG with SourceNotSupported, and WinRT
-        // exposes no image source at all (MediaSource has no CreateFromImageFile), so this is a
-        // platform gap rather than something to work around here.
+        // A still image has no streams to decode, so Media Foundation cannot open it at all:
+        // MediaPlayer rejects a JPEG with SourceNotSupported and WinRT exposes no image source
+        // (MediaSource has no CreateFromImageFile). It is presented by the UI instead, from the
+        // same URI, which is exactly how cover art is already drawn. The player's part is to
+        // accept the load, report the picture as ready, and stay out of the way.
         if (PicturePresentation.IsStillImage(media))
         {
             lock (_gate)
             {
                 _media = media;
-                _error = "图片投屏尚未支持：播放器只能播放音视频，无法显示静态图片。";
+                _error = null;
                 _position = TimeSpan.Zero;
                 _ended = false;
+                _detectedKind = MediaKind.Video;
+                _stillImage = true;
             }
 
+            // The source is cleared first: whatever was playing must not keep drawing underneath
+            // the image, and an old medium left loaded would keep reporting its own position.
+            SwapSource(null);
+
+            // Transitioning then Paused, not Playing: there is no timeline to advance, and a
+            // control point that sees PLAYING will keep polling GetPositionInfo for a position
+            // that can never move. Paused is the honest state for a picture on screen.
             _publisher.TransitionTo(PlaybackState.Stopped);
-            _publisher.TransitionTo(PlaybackState.Error);
+            _publisher.TransitionTo(PlaybackState.Transitioning);
+            _publisher.TransitionTo(PlaybackState.Paused);
             Publish(urgent: true);
             return Task.CompletedTask;
         }
@@ -171,6 +193,7 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
             _position = TimeSpan.Zero;
             _ended = false;
             _detectedKind = MediaKind.Unknown;
+            _stillImage = false;
         }
 
         // Announce the transition before the source is created: Media Opened can be raised before
@@ -191,11 +214,26 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (_source is null)
+        bool stillImage;
+        lock (_gate)
+        {
+            stillImage = _stillImage;
+        }
+
+        if (_source is null && !stillImage)
         {
             // Same contract as the previous engines: a Play with nothing loaded is a refusal the
             // caller can surface, not a silent no-op that leaves the phone showing a spinner.
             throw new InvalidOperationException("No media has been loaded; Play is not available.");
+        }
+
+        if (stillImage)
+        {
+            // An image is already on screen and there is no timeline to start. Reporting success is
+            // correct here: the control point asked for the picture to be shown, and it is. Refusing
+            // would leave the phone convinced the cast failed.
+            Publish(urgent: true);
+            return Task.CompletedTask;
         }
 
         lock (_gate)
@@ -232,6 +270,7 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
         {
             _position = TimeSpan.Zero;
             _ended = false;
+            _stillImage = false;
         }
 
         _player.Source = null;
@@ -302,7 +341,7 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
         return Task.FromResult(BuildStatus());
     }
 
-    private void SwapSource(MediaSource source)
+    private void SwapSource(MediaSource? source)
     {
         var previous = _source;
         _source = source;
@@ -446,14 +485,23 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
         }
 
         bool ended;
+        bool stillImage;
         lock (_gate)
         {
             ended = _ended;
+            stillImage = _stillImage;
         }
 
         if (ended)
         {
             return PlaybackState.Stopped;
+        }
+
+        // No source is loaded for an image, so the session would say None and this would resolve to
+        // Stopped. Paused is what a picture on screen is.
+        if (stillImage)
+        {
+            return PlaybackState.Paused;
         }
 
         return _player.PlaybackSession.PlaybackState switch
