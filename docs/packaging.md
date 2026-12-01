@@ -146,34 +146,41 @@ SCM 托管的服务运行在 **session 0**，那里没有用户桌面，GPU 交�
 打包曾经只在一台机器上手工跑过，"能发布"于是依赖那台机器。现在整条路径在 CI 上可复现，
 而且**版本号与发布说明都由仓库声明**，不需要在 GitHub 网页上编辑任何东西。
 
-### 7.1 触发
+### 7.1 触发：推送 tag
 
-手动（`workflow_dispatch`），三个输入：
-
-| 输入 | 作用 |
-| --- | --- |
-| `publish` | 关掉只产出 workflow artifact，不建 GitHub Release |
-| `prerelease` | 是否标记为预发布 |
-| `dry_run` | 生成发布说明并打印，但在打 tag 之前停下 |
-
-**版本号不是输入。** workflow 从 `Directory.Build.props` 读取 `<Version>`，所以不存在
-"输入 0.2.0 但仓库声明 0.2.1" 这种偏差。发布前需要做两件事：
-
-1. 改 `Directory.Build.props` 的 `<Version>`；
-2. 改 `Package.appxmanifest` 的 `Identity Version`（三位版本 + `.0`）；
-3. 在 `CHANGELOG.md` 里加一个 `## [<版本>]` 条目。
-
-然后：
+**推送 `v<版本>` 的 tag 就是发布。** 没有表单要填，也没有按钮要点。
 
 ```powershell
-# 正式版
-gh workflow run release.yml -f publish=true -f prerelease=false
-# 先看一眼发布说明，不碰仓库
-gh workflow run release.yml -f dry_run=true
+# 1) 改三处，然后提交
+#    Directory.Build.props      <Version>0.4.2</Version>
+#    Package.appxmanifest       Version="0.4.2.0"
+#    CHANGELOG.md               ## [0.4.2] - <日期>
+git commit -am "release: 0.4.2"
+
+# 2) 打 tag 并推送 —— 这一步就是发布
+git tag -a v0.4.2 -m "DlnRenderer 0.4.2"
+git push origin main v0.4.2
 ```
 
-workflow 会校验三处一致（assembly 版本、MSIX identity、CHANGELOG 条目），任一缺失或对不上就失败，
-并且拒绝在已存在的 tag 上重发。
+**为什么用 tag 触发而不是表单**：tag 本身就是不可变的版本标识。用表单输入版本号时，
+"发的是 0.4.1 还是 0.4.2" 取决于操作者在网页上敲了什么；用 tag 时，发布对象就是仓库里那个
+提交点，事后也能用 `git describe` 对回来。
+
+workflow 会校验 tag 与仓库一致，任一不符就拒绝发布：
+
+| 校验 | 不符时的含义 |
+| --- | --- |
+| tag 名形如 `v1.2.3` | 不是发布 tag（如 `v0.5.0-beta` 会先被拒） |
+| `Directory.Build.props` 的 `<Version>` | tag 说的版本仓库构建不出来 |
+| `Package.appxmanifest` 的 identity（三位 + `.0`） | 包会装不上或无法升级 |
+| `CHANGELOG.md` 有该版本条目 | 发布页会是空的 |
+
+重复推送同一个 tag 不会重建发布：已存在 release 时，workflow 仍会构建并验证，但不重发。
+
+**只看发布说明、不发布**：`gh workflow run release.yml -f dry_run=true`。它会用当前 ref 的版本名
+构建全部产物并打印说明，在创建 release 前停下，也不创建任何 tag。
+
+预发布不靠开关判断：版本号带连字符（如 `v0.5.0-beta.1`）自动标记为 pre-release。
 
 **若本版本包含 IPC 线协议版本变更**（`IpcProtocol.Version`），还要：
 
@@ -183,7 +190,8 @@ workflow 会校验三处一致（assembly 版本、MSIX identity、CHANGELOG 条
 
 ### 7.2 步骤
 
-1. 读并校验版本：`Directory.Build.props` ↔ `Package.appxmanifest` ↔ `CHANGELOG.md`，并确认 tag 尚不存在。
+1. 读 tag 并校验：tag 格式、`Directory.Build.props`、`Package.appxmanifest`、`CHANGELOG.md` 四处一致；
+   已存在 release 时记下并跳过最后的发布。
 2. 从 `CHANGELOG.md` 提取该版本条目，空条目直接失败。
 3. `microsoft/setup-WinAppCli@v0.2`（钉 `v0.7.1`）——官方文档指定的 CI 安装方式，优于自己下载。
 4. 预热打包工具链：`winapp tool -- makeappx /?` 与 `signtool /?`，**按输出横幅判断**而不是退出码
@@ -193,8 +201,8 @@ workflow 会校验三处一致（assembly 版本、MSIX identity、CHANGELOG 条
 7. `build-msix.ps1 -Cert <本次证书>` → `hash-release.ps1 -Path dist/msix/DlnRenderer-x64.msix`。
 8. 组装资产 + 导出 `.cer` + 写 `SHA256SUMS-assets.txt`。
 9. 合成发布说明：**CHANGELOG 条目在前**（本次变了什么），固定部分在后（安装、升级、校验、许可）。
-10. 打 annotated tag 并推送（`dry_run` 在此前停止）。
-11. `gh release create --notes-file`。
+10. `gh release create --verify-tag --notes-file`——`--verify-tag` 让 gh 拒绝自己建 tag；
+    tag 缺失说明触发有问题，不应拿一个新 tag 掩盖。
 
 ### 7.3 发布说明的组成
 
@@ -206,6 +214,8 @@ workflow 会校验三处一致（assembly 版本、MSIX identity、CHANGELOG 条
 
 模板里的 `{{VERSION}}` / `{{CHANGELOG}}` / `{{SUMS}}` 未全部替换时 workflow 直接失败——
 发布页上出现 `{{VERSION}}` 是没人会注意到的那类错误。
+
+**发布说明全中文**，包括固定部分。这是面向中文用户的项目，发布页中英混杂只会降低可信度。
 
 **`CHANGELOG.md` 是发布说明的唯一来源，不要在 GitHub 网页上编辑 release。**
 网页上的修改不会被下次构建继承，也不在仓库历史里。

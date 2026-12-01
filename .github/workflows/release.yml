@@ -1,40 +1,38 @@
 name: Release
 
-# Builds the per-user MSIX and publishes a GitHub Release. Fully automatic: the version comes from
-# Directory.Build.props, the prose comes from CHANGELOG.md, and the tag is created by this workflow.
-# Nothing about a release is typed into the GitHub web UI.
+# Publishes a release from a tag. The tag IS the release: pushing `v0.4.2` is the whole act.
 #
-# Trigger it after bumping <Version> in Directory.Build.props and adding the matching entry to
-# CHANGELOG.md. Everything else - the tag, the MSIX, the hashes, the notes - is produced here, so a
-# release cannot drift from what the repository declares.
+# The tag has to agree with the repository (Directory.Build.props <Version>, the MSIX identity, and
+# a CHANGELOG entry for that exact version), and a tag that does not is refused instead of
+# published. That check is the reason the tag can be trusted as the trigger: there is nothing to
+# type and nothing to keep in sync by hand.
+#
+# To cut a release: bump <Version> in Directory.Build.props, bump the MSIX identity, add the
+# CHANGELOG entry, commit, then `git tag -a v<version> && git push origin v<version>`.
 #
 # dist/ is gitignored because it carries libmpv, so nothing built here can be committed: the
 # release assets ARE the artifact. docs/packaging.md explains what each one is for.
 on:
+  push:
+    tags:
+      - 'v*'
+
+  # Kept for a dry run: it builds everything, prints the notes, and stops before creating the
+  # release. It never creates a tag - a tag would start a second, real release for the same commit.
   workflow_dispatch:
     inputs:
-      publish:
-        description: 'Create the GitHub Release (off = build and keep workflow artifacts only)'
+      dry_run:
+        description: 'Build and print the release notes without publishing (tag is read from the ref)'
         required: true
         type: boolean
         default: true
-      prerelease:
-        description: 'Mark the release as a pre-release'
-        required: true
-        type: boolean
-        default: false
-      dry_run:
-        description: 'Print the release notes and stop before touching the repository'
-        required: true
-        type: boolean
-        default: false
 
 permissions:
-  contents: write # create the tag and the release, upload assets
+  contents: write # create the release and upload assets
 
 concurrency:
-  # Two releases racing would both try to create the same tag. Queue them instead.
-  group: release
+  # A tag push and a manual run for the same version must not build the same release twice.
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -46,8 +44,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          # The tag is created from this working tree, so it needs the full history and the
-          # credentials to push. fetch-depth 0 also lets the CHANGELOG link compare work.
+          # The release is built from the tagged commit, and CHANGELOG links compare tags, so the
+          # full history and the tags have to be there.
           fetch-depth: 0
 
       - name: Set up .NET
@@ -62,15 +60,25 @@ jobs:
           Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -ErrorAction SilentlyContinue |
               Select-Object -ExpandProperty Name
 
-      # The version is read, never typed. Three places have to agree and all three are checked
-      # against the same source of truth: the assembly version, the MSIX identity (which Windows
-      # compares on upgrade) and the CHANGELOG entry that becomes the release notes.
+      # The tag is the source of truth, not a version typed into a form. Everything else is checked
+      # against it: the assembly version, the MSIX identity (which Windows compares on upgrade) and
+      # the CHANGELOG entry that becomes the release notes. A tag that disagrees with the repository
+      # is refused here rather than published.
       - name: Read and verify the version
         shell: pwsh
         run: |
-          $version = ([regex]::Match((Get-Content Directory.Build.props -Raw), '<Version>([^<]+)</Version>')).Groups[1].Value
-          if (-not $version) { throw 'Directory.Build.props declares no <Version>.' }
-          Write-Host "version $version"
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+)$') {
+              throw "tag '$tag' is not a release tag. Expected v<major>.<minor>.<patch>."
+          }
+          $version = $Matches[1]
+          Write-Host "tag $tag -> version $version"
+
+          $declared = ([regex]::Match((Get-Content Directory.Build.props -Raw), '<Version>([^<]+)</Version>')).Groups[1].Value
+          if (-not $declared) { throw 'Directory.Build.props declares no <Version>.' }
+          if ($declared -ne $version) {
+              throw "tag $tag says $version, but Directory.Build.props declares $declared. The tag must name the version the repository builds."
+          }
 
           # The MSIX identity carries a four-part version. A package whose identity did not move
           # refuses to replace the previous one, so a mismatch here ships an un-upgradable release.
@@ -81,17 +89,19 @@ jobs:
               throw "Package.appxmanifest declares $msixVersion but $version implies $expectedMsix. Update the manifest so the MSIX identity matches."
           }
 
-          # The tag must not exist yet. Re-running a published version would either fail at
-          # 'gh release create' or, worse, silently skip the release and leave a tag pointing at
-          # an older commit.
-          $tag = "v$version"
-          $existing = & git tag --list $tag
-          if ($existing) {
-              throw "tag $tag already exists. Bump <Version> in Directory.Build.props instead of re-releasing."
+          # A re-run of an already published tag must not try to create the release again. This is
+          # a re-run of the same release, so it is reported and skipped rather than failed: the
+          # publish step below is conditional on the release not existing yet.
+          $exists = & gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0 -and $exists) {
+              Write-Host "release $tag already exists; this run will rebuild and verify but not republish"
+              "ALREADY_PUBLISHED=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
 
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       # The CHANGELOG entry is the release notes. A version without an entry would publish an empty
       # release page, and an entry nobody can find is how "what changed?" becomes unanswerable.
@@ -308,22 +318,11 @@ jobs:
             dist/assets/RELEASE-NOTES.md
           if-no-files-found: error
 
-      # Everything above is reversible; this is the first step that changes the repository, so the
-      # dry run stops right before it.
-      - name: Create the tag
-        if: inputs.dry_run == false
-        shell: pwsh
-        run: |
-          git config user.name  'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-          # An annotated tag carries the release commit and a message, so `git describe` and the
-          # GitHub UI both show what it points at.
-          git tag -a $env:TAG -m "DlnRenderer $env:VERSION"
-          git push origin $env:TAG
-          if ($LASTEXITCODE -ne 0) { throw "failed to push tag $env:TAG" }
-
+      # The tag already exists - it is what triggered this run - so there is nothing to create.
+      # A manual dry run is the only path that reaches here without a release tag, and it stops
+      # before publishing on purpose.
       - name: Create the GitHub Release
-        if: inputs.publish && inputs.dry_run == false
+        if: env.ALREADY_PUBLISHED != 'true' && inputs.dry_run != true
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -333,11 +332,16 @@ jobs:
               ForEach-Object { $_.FullName }
           if (-not $files) { throw 'no assets to upload' }
 
+          # --verify-tag makes gh refuse to create the tag itself. If the tag is somehow missing,
+          # that is a bug in the trigger, not something to paper over by inventing one.
           $releaseArgs = @('release', 'create', $env:TAG,
               '--title', "DlnRenderer $env:VERSION",
               '--notes-file', 'dist/assets/RELEASE-NOTES.md',
-              '--target', $env:GITHUB_SHA)
-          if ('${{ inputs.prerelease }}' -eq 'true') { $releaseArgs += '--prerelease' }
+              '--verify-tag')
+
+          # A version with a hyphen is a pre-release by convention (0.5.0-beta.1). Anything else
+          # is a stable release, which is what a plain vX.Y.Z tag means.
+          if ($env:VERSION -match '-') { $releaseArgs += '--prerelease' }
 
           gh @releaseArgs @files
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }

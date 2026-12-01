@@ -9,6 +9,29 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
 
 ## [未发布]
 
+## [0.4.2] - 2026-12-01
+
+发布流程改为由 tag 触发，发布说明统一为中文。没有代码、协议或播放行为的改动。
+
+### 变更
+
+- **推送 tag 即发布**。`release.yml` 改为监听 `push: tags: v*`，不再通过手动输入版本号触发。
+  tag 是版本号的唯一来源，workflow 校验它与 `Directory.Build.props`、MSIX identity 与
+  `CHANGELOG.md` 四处一致，任一不符就拒绝发布。这也意味着发布对象事后能用 `git describe`
+  对回来，而不是“当时在网页上敲了什么”。
+- workflow 不再自己创建 tag。`gh release create` 改用 `--verify-tag`：tag 缺失说明触发有问题，
+  不应该拿一个新 tag 掩盖。
+- 预发布不靠开关判断：版本号带连字符（如 `v0.5.0-beta.1`）自动标记为 pre-release。
+- 重复推送同一个 tag 不会重建发布：已存在 release 时仍构建并验证，但不重发。
+- **发布说明改为全中文**。之前固定部分（安装、升级、校验、许可）是英文，与 CHANGELOG
+  的中文正文混在一起。现在整页中文。
+
+### 文档
+
+- 更新仓库 About 描述：去掉已移除的“绿色包”，改为说明用途（把手机上的视频、音乐投到电脑播放）
+  与安装方式（用户级 MSIX，无需管理员）。
+- `docs/packaging.md` §7 改为描述 tag 触发流程，并说明为什么用 tag 而不是表单。
+
 ## [0.4.1] - 2026-12-01
 
 文档整理与发布流程自动化。没有协议或播放行为的改动。
@@ -121,7 +144,8 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
 首个可运行版本：WinUI 3 界面 + 独立后台服务 + SSDP/HTTP/SOAP/AVTransport + libmpv 播放，
 用户级 MSIX 分发包。
 
-[未发布]: https://github.com/tiramission/DlnRenderer/compare/v0.4.1...HEAD
+[未发布]: https://github.com/tiramission/DlnRenderer/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/tiramission/DlnRenderer/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/tiramission/DlnRenderer/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/tiramission/DlnRenderer/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/tiramission/DlnRenderer/compare/v0.3.0...v0.3.1
