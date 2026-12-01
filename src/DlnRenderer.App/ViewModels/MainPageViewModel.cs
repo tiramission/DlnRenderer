@@ -188,11 +188,13 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         get => _showsVideo;
         private set
         {
-            if (SetProperty(ref _showsVideo, value))
+            if (!SetProperty(ref _showsVideo, value))
             {
-                OnPropertyChanged(nameof(StandbyVisibility));
-                OnPropertyChanged(nameof(VideoVisibility));
+                return;
             }
+
+            OnPropertyChanged(nameof(StandbyVisibility));
+            OnPropertyChanged(nameof(VideoVisibility));
         }
     }
 

@@ -5,6 +5,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Windows.Graphics;
 
 namespace DlnRenderer;
@@ -19,6 +20,7 @@ namespace DlnRenderer;
 /// </remarks>
 public sealed partial class MainWindow : Window
 {
+
     public MainWindow()
     {
         InitializeComponent();

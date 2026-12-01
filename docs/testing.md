@@ -200,7 +200,7 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 | --- | --- | --- |
 | 画面出现在舞台内且被圆角裁剪 | 纯 XAML 布局，无 App 测试项目 | 投屏后画面应在舞台圆角内，不越界、不遮挡控制坞 |
 | 待机页与画面互斥 | `ShowsVideo` / `StandbyVisibility` 绑定 | 投屏后待机内容应消失；停止后应回来 |
-| 全屏覆盖整块屏幕 | 窗口状态，无 App 测试项目 | 切到全屏模式投屏，画面应铺满且无控件 |
+| 全屏覆盖整块屏幕 | **功能暂缓提供**，设置页选项已置灰；见 architecture.md §7.4 | 无需验收 |
 | 静态图片无进度条 | `PicturePresentation.IsStillImage` 有单测，但绑定效果需目视 | 投一张 JPEG，进度条应隐藏 |
 | 托盘菜单层级 | WinUIEx 内部行为 | 从 Win11 溢出面板打开菜单，应完整可见 |
 

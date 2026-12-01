@@ -4,15 +4,16 @@ namespace DlnRenderer.Core.Models;
 public enum DisplayMode
 {
     /// <summary>
-    /// Borderless, always-on-top window covering a monitor. Works with no UI attached, which is
-    /// why it stays the default.
+    /// The window covers a monitor with no chrome, leaving only the picture.
     /// </summary>
+    /// <remarks>
+    /// Disabled in the settings UI until it is finished; the value is still persisted so a later
+    /// version can turn it on without a migration. <see cref="Embedded"/> is the default.
+    /// </remarks>
     Fullscreen,
 
     /// <summary>
-    /// Draws into an area of the application window. Requires the UI to be running and to report
-    /// the area it reserved; without a host the renderer falls back to <see cref="Fullscreen"/>
-    /// rather than showing nothing.
+    /// The picture fills the stage inside the application window, with the dock below it.
     /// </summary>
     Embedded,
 }

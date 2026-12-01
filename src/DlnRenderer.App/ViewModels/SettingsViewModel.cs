@@ -56,7 +56,13 @@ public sealed class SettingsViewModel : ObservableObject
         _startWithWindows = settings.StartWithWindows;
         _closeToTray = settings.CloseToTray;
         _hardwareDecoding = settings.HardwareDecoding;
-        _displayMode = settings.DisplayMode;
+        // A settings file written by 0.5.0 can say Fullscreen. Fullscreen is not implemented in
+        // this version and the option is disabled, so showing it as selected would claim a state
+        // the player is not in. The value on disk is left alone: it is not this page's to rewrite,
+        // and a later version can honour it.
+        _displayMode = settings.DisplayMode == DisplayMode.Fullscreen
+            ? DisplayMode.Embedded
+            : settings.DisplayMode;
     }
 
     public string DeviceName
@@ -168,7 +174,7 @@ public sealed class SettingsViewModel : ObservableObject
                 || StartWithWindows != saved.StartWithWindows
                 || CloseToTray != saved.CloseToTray
                 || HardwareDecoding != saved.HardwareDecoding
-                || DisplayMode != saved.DisplayMode;
+                || DisplayMode != Normalise(saved.DisplayMode);
         }
     }
 
@@ -455,17 +461,20 @@ public sealed class SettingsViewModel : ObservableObject
         await _app.ExitApplicationAsync();
     }
 
+    /// <summary>Maps a persisted mode to the one this version can actually show.</summary>
+    private static DisplayMode Normalise(DisplayMode mode)
+        => mode == DisplayMode.Fullscreen ? DisplayMode.Embedded : mode;
+
     /// <summary>
-    /// Pushes the display mode to the running renderer.
+    /// Applies the display mode to the running window.
     /// </summary>
     /// <remarks>
-    /// Deliberately best-effort: the mode is persisted either way, and the next geometry report from
-    /// the page carries it anyway. Failing the save because the presenter is momentarily unavailable
-    /// would block a change the user can see applied a moment later.
+    /// Nothing to do: the picture is a XAML element whose position comes from the layout, so the page
+    /// reads the mode on its next layout pass. There used to be a native window that had to be told
+    /// where to go.
     /// </remarks>
     private Task ApplyDisplayModeAsync(DisplayMode mode)
     {
-        // The mode is already persisted by the caller; the page reads it on its next layout.
         _ = mode;
         return Task.CompletedTask;
     }

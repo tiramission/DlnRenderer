@@ -2,8 +2,8 @@
 
 面向 Windows 10/11 的开源 DLNA Media Renderer（媒体渲染器），使用 WinUI 3 构建原生界面。
 
-> 当前状态：**DLNA 投屏链路可用，协议层完整**。设备发现、投屏播放、全屏置顶窗口、
-> GENA 事件订阅与音量/静音控制均已实现，并有自动化测试覆盖。
+> 当前状态：**DLNA 投屏链路可用，协议层完整**。设备发现、投屏播放、GENA 事件订阅与
+> 音量/静音控制均已实现，并有自动化测试覆盖。全屏显示模式暂缓提供。
 > 分发形式只有一种：**用户级 MSIX 包**（安装不需要管理员）。安装/升级/卸载与 MSIX 下的投送链路
 > 已在本机实测；**但尚未达到可对外分发的状态**：干净机器未验证、未代码签名（见下文）。
 > 许可证已定案：**GPL-2.0-or-later**，法律文件随包分发，见 `LICENSE` 与
@@ -31,7 +31,7 @@
 界面进程内完成。
 
 - 播放由 `MediaFoundationPlayer` 实现 `IMediaPlayer`，画面是 XAML 里的 `MediaPlayerElement`
-- 显示方式决定窗口形态：嵌入模式画面在舞台内，全屏模式窗口全屏、画面铺满
+- 画面显示在主页的舞台里，由下方控制坞操作。全屏模式暂缓提供（设置页选项置灰）
 
 ### 协议覆盖
 
@@ -168,10 +168,8 @@ winapp unregister --manifest src/DlnRenderer.App/Package.appxmanifest
 | `ssdp-requests.ps1` | 观察控制端实际发出的搜索目标 |
 | `validate-description.ps1` | 逐项校验设备描述结构 |
 | `renderer-check.ps1` | 走一遍 SOAP 控制链路 |
-| `verify-fullscreen.ps1` | 人工确认全屏置顶窗口行为 |
-| `verify-fullscreen-e2e.ps1` | 自动化验证窗口生命周期（26 项） |
 | `verify-eventing.ps1` | 自动化验证 GENA 与音量/静音（22 项） |
-| `ipc-check.ps1` | 检查 Named Pipe 连接与命令 |
+| `verify-network-recovery.ps1` | 网络中断与恢复 |
 | `media-server.js` / `capture-window.ps1` | 本地媒体源与窗口截图 |
 
 ## 目录结构

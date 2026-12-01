@@ -99,7 +99,10 @@ public sealed class SettingsStoreTests : IDisposable
         var settings = new SettingsStore(SettingsPath).Load();
 
         Assert.Equal("Study", settings.DeviceName);
-        Assert.Equal(DisplayMode.Fullscreen, settings.DisplayMode);
+
+        // Embedded, not Fullscreen: fullscreen is not implemented in this version, so a file with no
+        // displayMode must land on the mode that actually works.
+        Assert.Equal(DisplayMode.Embedded, settings.DisplayMode);
     }
 
     [Theory]

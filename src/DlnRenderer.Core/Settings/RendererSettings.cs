@@ -31,10 +31,15 @@ public sealed record RendererSettings
     public bool HardwareDecoding { get; init; } = true;
 
     /// <summary>
-    /// Where a cast is shown. <see cref="DisplayMode.Fullscreen"/> keeps the standalone overlay;
-    /// <see cref="DisplayMode.Embedded"/> draws into the area the application window reserves.
+    /// Where a cast is shown.
     /// </summary>
-    public DisplayMode DisplayMode { get; init; } = DisplayMode.Fullscreen;
+    /// <remarks>
+    /// <see cref="DisplayMode.Embedded"/> is the default because it is the mode that works: the picture
+    /// sits in the page's stage and the dock controls it. <see cref="DisplayMode.Fullscreen"/> is
+    /// selectable in the settings file but disabled in the UI until it is finished, so a fresh install
+    /// must not land on it.
+    /// </remarks>
+    public DisplayMode DisplayMode { get; init; } = DisplayMode.Embedded;
 
     public static RendererSettings Default { get; } = new();
 

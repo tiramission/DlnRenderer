@@ -210,7 +210,7 @@
                     <StackPanel>
                         <StackPanel Padding="20,18,20,12" Spacing="3">
                             <TextBlock Style="{StaticResource CardTitleStyle}" Text="投屏显示" />
-                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="保存后立即生效，不需要重启服务。" />
+                            <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="保存后立即生效，不需要重启播放器。" />
                         </StackPanel>
                         <Border Style="{StaticResource DividerStyle}" />
 
@@ -221,7 +221,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource RowTitleStyle}" Text="显示方式" />
-                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="全屏：无边框铺满一块屏幕，只有画面，界面关到托盘也能看。UI 窗口：画面嵌在主页预留的舞台里，下方控制坞负责操作。" />
+                                <TextBlock Style="{StaticResource RowDescriptionStyle}" Text="窗口：画面显示在主页的舞台里，下方控制坞负责操作。全屏：铺满一块屏幕，只有画面——尚未实现，后续版本提供。" />
                             </StackPanel>
                             <StackPanel
                                 Grid.Column="1"
@@ -230,15 +230,22 @@
                                 Orientation="Horizontal"
                                 Spacing="16">
                                 <RadioButton
-                                    AutomationProperties.Name="全屏"
-                                    Content="全屏"
-                                    GroupName="DisplayMode"
-                                    IsChecked="{x:Bind ViewModel.IsFullscreenMode, Mode=TwoWay}" />
-                                <RadioButton
-                                    AutomationProperties.Name="UI 窗口"
-                                    Content="UI 窗口"
+                                    AutomationProperties.Name="窗口"
+                                    Content="窗口"
                                     GroupName="DisplayMode"
                                     IsChecked="{x:Bind ViewModel.IsEmbeddedMode, Mode=TwoWay}" />
+                                <!--
+                                    Disabled until fullscreen is finished. It is a real setting with a
+                                    persisted value, so leaving the button live would promise something
+                                    the player does not do yet.
+                                -->
+                                <RadioButton
+                                    AutomationProperties.Name="全屏（待实现）"
+                                    Content="全屏"
+                                    GroupName="DisplayMode"
+                                    IsChecked="{x:Bind ViewModel.IsFullscreenMode, Mode=TwoWay}"
+                                    IsEnabled="False"
+                                    ToolTipService.ToolTip="尚未实现，将在后续版本提供" />
                             </StackPanel>
                         </Grid>
                     </StackPanel>

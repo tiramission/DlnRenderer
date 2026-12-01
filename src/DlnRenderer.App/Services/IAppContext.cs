@@ -51,4 +51,5 @@ public interface IAppContext
     /// <summary>Stops the renderer and exits the application.</summary>
     Task ExitApplicationAsync();
 
+
 }
