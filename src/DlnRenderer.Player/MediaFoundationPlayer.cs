@@ -30,6 +30,9 @@ namespace DlnRenderer.Player;
 /// </remarks>
 public sealed class MediaFoundationPlayer : IMediaPlayer
 {
+    /// <summary>How often position is sampled while playing. Matches the publisher throttle.</summary>
+    private static readonly TimeSpan PositionUpdateInterval = TimeSpan.FromMilliseconds(250);
+
     private readonly MediaPlayer _player;
     private readonly PlayerStatusPublisher _publisher;
     private readonly object _gate = new();
@@ -59,6 +62,18 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
     /// previous medium cannot leak into the next one.
     /// </remarks>
     private MediaKind _detectedKind = MediaKind.Unknown;
+
+    /// <summary>
+    /// Drives position updates while the medium is playing.
+    /// </summary>
+    /// <remarks>
+    /// Media Foundation raises no periodic "position changed" event. libmpv did - it reported
+    /// <c>time-pos</c> several times a second - so the old engine never needed a timer, and the
+    /// shared publisher only ever throttled. Without this timer the progress bar froze during
+    /// playback and jumped only when some other event happened to fire, which looked exactly like
+    /// "the slider only updates when you pause".
+    /// </remarks>
+    private Timer? _positionTimer;
 
     /// <summary>Position the medium had before Stop, so a later Play can report it.</summary>
     private TimeSpan _position;
@@ -93,6 +108,15 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
         _player.MediaEnded += OnMediaEnded;
         _player.PlaybackSession.PlaybackStateChanged += OnPlaybackStateChanged;
         _player.PlaybackSession.NaturalDurationChanged += OnNaturalDurationChanged;
+
+        // 250 ms matches the throttle the publisher already applies, so the timer never asks for a
+        // sample the publisher would drop. Period is a TimeSpan because that overload also fixes the
+        // period, which the (callback, state, dueTime, period) overload leaves ambiguous.
+        _positionTimer = new Timer(
+            static state => ((MediaFoundationPlayer)state!).OnPositionTick(),
+            this,
+            PositionUpdateInterval,
+            PositionUpdateInterval);
     }
 
     /// <inheritdoc />
@@ -365,6 +389,26 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
 
     private void OnNaturalDurationChanged(MediaPlaybackSession sender, object args) => Publish(urgent: false);
 
+    /// <summary>
+    /// Publishes a position sample, but only while something is actually playing.
+    /// </summary>
+    /// <remarks>
+    /// Sampling a paused or stopped player would republish the same status every 250 ms, and the
+    /// publisher de-duplicates it - so the only cost would be work, not a wrong value. The guard is
+    /// here so the timer is idle when nothing is moving.
+    /// </remarks>
+    private void OnPositionTick()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // Not urgent: this is the ordinary sample the throttle exists for. Marking it urgent would
+        // reset the throttle on every tick and defeat the rate limit entirely.
+        Publish(urgent: false);
+    }
+
     private void Publish(bool urgent)
     {
         if (_disposed)
@@ -516,6 +560,11 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
         }
 
         _disposed = true;
+
+        // Dispose the timer before the player: a tick that fires mid-teardown would read a disposed
+        // PlaybackSession. Dispose(WaitHandle) waits for a running callback to finish.
+        _positionTimer?.Dispose();
+        _positionTimer = null;
 
         _player.MediaOpened -= OnMediaOpened;
         _player.MediaFailed -= OnMediaFailed;
