@@ -1,7 +1,7 @@
 using System;
 using DlnRenderer.Core.Models;
 
-namespace DlnRenderer.Service.Hosting;
+namespace DlnRenderer.Renderer.Hosting;
 
 /// <summary>What the presentation window should be doing right now.</summary>
 public enum VideoWindowMode

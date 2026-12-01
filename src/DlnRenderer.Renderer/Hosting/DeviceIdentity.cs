@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace DlnRenderer.Service.Hosting;
+namespace DlnRenderer.Renderer.Hosting;
 
 /// <summary>
 /// Persists the device UUID. Control points identify a renderer by its UDN, so this value must

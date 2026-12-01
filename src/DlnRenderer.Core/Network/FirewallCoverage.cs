@@ -101,7 +101,7 @@ public static class FirewallCoverage
     /// because the packaged build lives under <c>WindowsApps\&lt;version&gt;</c>, whose path changes
     /// with every upgrade.
     /// </summary>
-    public const string ServiceExecutableName = "DlnRenderer.Service.exe";
+    public const string ServiceExecutableName = "DlnRenderer.Renderer.exe";
 
     /// <summary>
     /// Evaluates coverage.

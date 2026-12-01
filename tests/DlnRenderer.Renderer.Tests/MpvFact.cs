@@ -1,6 +1,6 @@
 using DlnRenderer.Player.Mpv;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// A fact that runs only when the native libmpv DLL is present in the test output.

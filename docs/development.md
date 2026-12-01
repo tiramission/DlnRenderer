@@ -168,11 +168,11 @@ src/DlnRenderer.App/         WinUI 3 UI + 渲染器宿主（RendererHost）+ 诊
 src/DlnRenderer.Core/        领域模型、播放状态机、IMediaPlayer、VideoTarget
 src/DlnRenderer.Dlna/        SSDP、HTTP、SOAP、AVTransport、ConnectionManager、DIDL、UpnpTime
 src/DlnRenderer.Player/      libmpv 互操作、状态映射、Win32 视频子窗口
-src/DlnRenderer.Service/     渲染器类库：RendererSession、VideoPresenter、DLNA 宿主（不是可执行文件）
+src/DlnRenderer.Renderer/     渲染器类库：RendererSession、VideoPresenter、DLNA 宿主（不是可执行文件）
 tests/DlnRenderer.Core.Tests/
 tests/DlnRenderer.Player.Tests/    含 13 KB 视频夹具 Media/sample-video.mp4
 tests/DlnRenderer.Dlna.Tests/
-tests/DlnRenderer.Service.Tests/
+tests/DlnRenderer.Renderer.Tests/
 tools/control-point/         ssdp-discover / renderer-check / media-server / capture-window
 tools/package/               build-dist / install / uninstall / firewall-rules / build-msix / verify-service
 tools/assets/                make-icons（生成应用图标与 MSIX 瓦片/启动图）

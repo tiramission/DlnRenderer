@@ -14,8 +14,8 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <RootNamespace>DlnRenderer.Service</RootNamespace>
-    <AssemblyName>DlnRenderer.Service</AssemblyName>
+    <RootNamespace>DlnRenderer.Renderer</RootNamespace>
+    <AssemblyName>DlnRenderer.Renderer</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,7 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="DlnRenderer.Service.Tests" />
+    <InternalsVisibleTo Include="DlnRenderer.Renderer.Tests" />
   </ItemGroup>
 
 </Project>

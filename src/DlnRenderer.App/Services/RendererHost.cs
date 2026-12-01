@@ -4,7 +4,7 @@ using DlnRenderer.Core.Settings;
 using DlnRenderer.Dlna;
 using DlnRenderer.Player.Mpv;
 using DlnRenderer.Player.Vlc;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 
 namespace DlnRenderer.Services;
 
@@ -78,12 +78,12 @@ public sealed class RendererHost : IAsyncDisposable
 
     private async Task StartCoreAsync(RendererSettings settings)
     {
-        var uuid = DeviceIdentity.LoadOrCreate(ServicePaths.DeviceStateFile);
-        DeviceIdentity.Save(ServicePaths.DeviceStateFile, uuid, settings.DeviceName);
+        var uuid = DeviceIdentity.LoadOrCreate(RendererPaths.DeviceStateFile);
+        DeviceIdentity.Save(RendererPaths.DeviceStateFile, uuid, settings.DeviceName);
 
         var build = typeof(RendererHost).Assembly.GetName().Version?.ToString(3) ?? "unknown";
         _log($"renderer starting (pid {Environment.ProcessId}, build {build}, udn uuid:{uuid:D})");
-        _log($"state directory {ServicePaths.DataDirectory}");
+        _log($"state directory {RendererPaths.DataDirectory}");
         _log($"settings: device name '{settings.DeviceName}', hwdec={settings.HardwareDecoding}, " +
              $"display={settings.DisplayMode}, engine={PlaybackEngineInfo.Id(settings.PlaybackEngine)}");
 

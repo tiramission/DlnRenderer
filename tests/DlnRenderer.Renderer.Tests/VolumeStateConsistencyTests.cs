@@ -5,10 +5,10 @@ using DlnRenderer.Core.Models;
 using DlnRenderer.Dlna;
 using DlnRenderer.Dlna.Gena;
 using DlnRenderer.Player.Mpv;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 using DlnRenderer.Tests.Support;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// Concurrency and consistency between the player, the IPC snapshot and GENA subscribers.

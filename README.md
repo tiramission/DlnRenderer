@@ -25,7 +25,7 @@
 - 主页 / 设置导航（`NavigationView`），控件带无障碍名称
 - 播放内核可选 **mpv（libmpv，默认）** 或 **VLC（libvlc）**，切换需重启播放器；当前内核显示在控制坞上
 
-### 渲染器（`DlnRenderer.Service` 类库）
+### 渲染器（`DlnRenderer.Renderer` 类库）
 
 渲染器是同一个进程里的类库，不是独立服务：SSDP 发现、HTTP/SOAP 控制、GENA 事件与播放都在
 界面进程内完成。

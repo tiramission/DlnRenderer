@@ -3,9 +3,9 @@ using System.Runtime.InteropServices;
 using DlnRenderer.Core.Models;
 using DlnRenderer.Dlna;
 using DlnRenderer.Player.Mpv;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// The presentation window driven by the real player, end to end inside the test process.

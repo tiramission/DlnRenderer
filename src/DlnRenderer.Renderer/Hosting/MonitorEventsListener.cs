@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace DlnRenderer.Service.Hosting;
+namespace DlnRenderer.Renderer.Hosting;
 
 /// <summary>Receives display configuration notifications on a system thread.</summary>
 internal interface IMonitorEventsSink

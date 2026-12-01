@@ -29,7 +29,7 @@ DlnRenderer.App        WinUI 3 界面 + 渲染器宿主：展示、设置、托�
 DlnRenderer.Core       领域模型、播放状态机、IMediaPlayer、VideoTarget、设置
 DlnRenderer.Dlna       SSDP、HTTP、SOAP、AVTransport、ConnectionManager、RenderingControl、GENA、DIDL
 DlnRenderer.Player     MpvPlayer / VlcPlayer，实现 IMediaPlayer
-DlnRenderer.Service    类库：播放会话、DLNA 宿主、原生视频窗口（由 App 引用，不是独立进程）
+DlnRenderer.Renderer    类库：播放会话、DLNA 宿主、原生视频窗口（由 App 引用，不是独立进程）
 ```
 
 依赖方向：`App → Core`；`Service → Core, Dlna, Player`；`Dlna → Core`；`Player → Core`。

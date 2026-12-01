@@ -94,13 +94,13 @@ winapp new --template winui-mvvm --name DlnRenderer --output src/DlnRenderer.App
 | `DlnRenderer.Core` | 领域模型、播放状态机、`IMediaPlayer`、`VideoTarget`、设置、防火墙判定 | 无（不引用 WinUI 或 native） |
 | `DlnRenderer.Dlna` | SSDP、HTTP、SOAP、AVTransport、ConnectionManager、RenderingControl、GENA、DIDL | Core |
 | `DlnRenderer.Player` | `MpvPlayer`（P/Invoke libmpv）与 `VlcPlayer`（LibVLCSharp），实现 `IMediaPlayer` | Core |
-| `DlnRenderer.Service` | 类库：播放会话、DLNA 宿主、原生视频窗口（不是可执行文件） | Core, Dlna, Player |
+| `DlnRenderer.Renderer` | 类库：播放会话、DLNA 宿主、原生视频窗口（不是可执行文件） | Core, Dlna, Player |
 
 `Core` 不反向依赖任何上层。协议层不引用原生播放器，因此可以脱离 libmpv 测试。
 
 ### 2.1 进程职责
 
-**只有一个进程。** `DlnRenderer.App` 持有播放器、视频窗口与 DLNA 宿主；`DlnRenderer.Service` 是
+**只有一个进程。** `DlnRenderer.App` 持有播放器、视频窗口与 DLNA 宿主；`DlnRenderer.Renderer` 是
 它引用的类库，不是可执行文件。
 
 曾经拆成两个进程，理由是「UI 退出不应导致播放停止」。但关闭窗口只是 `Hide()`（托盘图标拥有
@@ -732,7 +732,7 @@ H.264/VP9/HEVC 10bit/AV1 → `d3d11va-copy`，VP8 → `nvdec-copy`，MPEG-2/MPEG
 ```text
 <安装目录>\                    MSIX: %ProgramFiles%\WindowsApps\DlnRenderer_<版本>_x64__<发布者ID>\
 ├── DlnRenderer.exe            WinUI 3 UI：窗口、托盘、设置页
-├── DlnRenderer.Service.dll    渲染器类库：SSDP、HTTP/SOAP、GENA、播放、视频窗口
+├── DlnRenderer.Renderer.dll    渲染器类库：SSDP、HTTP/SOAP、GENA、播放、视频窗口
 ├── libmpv-2.dll               只有服务进程加载它
 ├── libvlc\win-x64\            第二播放内核（libvlc + plugins）
 ├── Assets\                    窗口标题栏图标与托盘图标（运行时从磁盘加载）
@@ -754,7 +754,7 @@ UI 启动时按 `ServiceClient.ResolveServicePath()` 的优先级查找服务：
 `ServiceStatusReporter`（`StartServiceCtrlDispatcher` + `SERVICE_RUNNING` / `SERVICE_STOPPED` 回报）
 是为 SCM 托管写的；用户级路径上它检测到"不是 SCM 启动"就不介入，但对被 SCM 启动的场景
 （如用户自行 `sc create`）仍然正确，并有 `ServiceLaunchDetectorTests` 覆盖。
-`ServiceLog.DataDirectory` 同理：session 0 才改用 `%ProgramData%`，用户会话走 `%LOCALAPPDATA%`。
+`RendererLog.DataDirectory` 同理：session 0 才改用 `%ProgramData%`，用户会话走 `%LOCALAPPDATA%`。
 
 
 ### 10.3 端口与防火墙

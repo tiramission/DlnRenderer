@@ -23,7 +23,7 @@
 | xunit.runner.visualstudio | 3.1.4 | Apache-2.0 | 测试适配器 | 测试项目 |
 | coverlet.collector | 6.0.4 | MIT | 覆盖率收集 | 测试项目 |
 
-`DlnRenderer.Dlna` 与 `DlnRenderer.Service` **没有直接引入任何第三方 NuGet 依赖**：
+`DlnRenderer.Dlna` 与 `DlnRenderer.Renderer` **没有直接引入任何第三方 NuGet 依赖**：
 SSDP 用 `System.Net.Sockets`，HTTP 用 `TcpListener`，SOAP/DIDL 用 `System.Xml.Linq`，
 IPC 用 `System.IO.Pipes`（`LibVLCSharp` 经由 `DlnRenderer.Player` 传递引用到服务，记录在
 `THIRD-PARTY-NOTICES.md` §4）。

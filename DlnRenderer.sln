@@ -21,11 +21,11 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DlnRenderer.Player.Tests", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DlnRenderer.Dlna", "src\DlnRenderer.Dlna\DlnRenderer.Dlna.csproj", "{3B290BFC-54BD-42C4-9F23-E7DCE300B1AC}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DlnRenderer.Service", "src\DlnRenderer.Service\DlnRenderer.Service.csproj", "{390CB596-E480-41DA-9227-D2EB40F7BF8B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DlnRenderer.Renderer", "src\DlnRenderer.Renderer\DlnRenderer.Renderer.csproj", "{390CB596-E480-41DA-9227-D2EB40F7BF8B}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DlnRenderer.Dlna.Tests", "tests\DlnRenderer.Dlna.Tests\DlnRenderer.Dlna.Tests.csproj", "{CEA9B5CB-8255-4B0C-916D-0A4E34EDC52F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DlnRenderer.Service.Tests", "tests\DlnRenderer.Service.Tests\DlnRenderer.Service.Tests.csproj", "{F3F5A22A-A43C-418F-A424-B77D23BC50F8}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DlnRenderer.Renderer.Tests", "tests\DlnRenderer.Renderer.Tests\DlnRenderer.Renderer.Tests.csproj", "{F3F5A22A-A43C-418F-A424-B77D23BC50F8}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

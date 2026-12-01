@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace DlnRenderer.Service.Hosting;
+namespace DlnRenderer.Renderer.Hosting;
 
 /// <summary>
 /// Places a window in the topmost band and verifies that Windows accepted it.

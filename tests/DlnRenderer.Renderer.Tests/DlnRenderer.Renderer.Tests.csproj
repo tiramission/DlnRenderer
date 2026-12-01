@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\DlnRenderer.Service\DlnRenderer.Service.csproj" />
+    <ProjectReference Include="..\..\src\DlnRenderer.Renderer\DlnRenderer.Renderer.csproj" />
     <ProjectReference Include="..\..\src\DlnRenderer.Dlna\DlnRenderer.Dlna.csproj" />
     <ProjectReference Include="..\..\src\DlnRenderer.Core\DlnRenderer.Core.csproj" />
   </ItemGroup>

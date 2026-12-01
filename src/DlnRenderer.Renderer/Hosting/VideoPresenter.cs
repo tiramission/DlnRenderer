@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using DlnRenderer.Core.Models;
 
-namespace DlnRenderer.Service.Hosting;
+namespace DlnRenderer.Renderer.Hosting;
 
 /// <summary>
 /// The always-on-top, borderless-fullscreen Win32 window libmpv renders video into.

@@ -1,13 +1,13 @@
 using System.Diagnostics;
 using System.Globalization;
 
-namespace DlnRenderer.Service.Hosting;
+namespace DlnRenderer.Renderer.Hosting;
 
 /// <summary>
 /// Minimal append-only log shared by the DLNA host, the player adapter and the IPC server.
 /// The service is a console app so the same lines go to stdout and to a dated file.
 /// </summary>
-public sealed class ServiceLog : IDisposable
+public sealed class RendererLog : IDisposable
 {
     /// <summary>How many days of log files to keep; older ones are deleted.</summary>
     /// <remarks>Internal so tests can assert against the real value instead of a copy.</remarks>
@@ -19,7 +19,7 @@ public sealed class ServiceLog : IDisposable
     private DateTime _lastRetentionDay = DateTime.Now.Date;
     private bool _disposed;
 
-    public ServiceLog(string? filePath = null)
+    public RendererLog(string? filePath = null)
     {
         if (string.IsNullOrWhiteSpace(filePath))
         {
@@ -163,7 +163,7 @@ public sealed class ServiceLog : IDisposable
     }
 }
 
-public static class ServicePaths
+public static class RendererPaths
 {
     /// <summary>
     /// Root for state that must survive restarts: the device UUID and the logs.

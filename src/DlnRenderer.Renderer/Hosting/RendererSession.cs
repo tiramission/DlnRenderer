@@ -4,7 +4,7 @@ using DlnRenderer.Dlna;
 using DlnRenderer.Dlna.AvTransport;
 using DlnRenderer.Dlna.Metadata;
 
-namespace DlnRenderer.Service.Hosting;
+namespace DlnRenderer.Renderer.Hosting;
 
 /// <summary>
 /// Bridges the DLNA protocol layer, the IPC layer and the active playback engine (libmpv or libvlc).

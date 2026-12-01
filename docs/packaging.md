@@ -125,9 +125,9 @@ SCM 托管的服务运行在 **session 0**，那里没有用户桌面，GPU 交�
 | 检查项 | 结果 |
 | --- | --- |
 | 清单无 SCM 服务、含运行时依赖/`runFullTrust`/`startupTask` | ✅ `build-msix.ps1` 解包回验通过 |
-| `Add-AppxPackage`（当前用户，无提权）安装 | ✅ `Status: Ok`，`Get-Service DlnRenderer.Service` 无结果 |
+| `Add-AppxPackage`（当前用户，无提权）安装 | ✅ `Status: Ok`，`Get-Service DlnRenderer.Renderer` 无结果 |
 | UI 启动且不崩溃 | ✅ session 1，响应正常，窗口句柄有效，无 Application 1000 崩溃事件 |
-| 服务由 UI 拉起，运行在用户会话 | ✅ `DlnRenderer.Service` session 1 |
+| 服务由 UI 拉起，运行在用户会话 | ✅ `DlnRenderer.Renderer` session 1 |
 | 日志与状态目录 | ✅ `C:\Users\jaign\AppData\Local\DlnRenderer\logs\`，日志标注 `launch: interactive/ui` |
 | 视频窗口创建 | ✅ `video surface created (hwnd …)`，投送时 `video presenter fullscreen/hidden` 切换 |
 | 真实控制端（192.168.1.72）发现 → 取描述/SCPD → 订阅 → `SetAVTransportURI` → `Play` | ✅ 日志完整 |

@@ -1,7 +1,7 @@
 using System.Globalization;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// Log retention: old daily files are removed, everything else is left alone.
@@ -11,14 +11,14 @@ namespace DlnRenderer.Service.Tests;
 /// boundaries (today is never deleted), the name filter (a shared directory is not wiped), and the
 /// fact that housekeeping failures stay silent.
 /// </remarks>
-public sealed class ServiceLogRetentionTests : IDisposable
+public sealed class RendererLogRetentionTests : IDisposable
 {
     private readonly string _directory = Path.Combine(
         Path.GetTempPath(),
         "dln-log-tests",
         Guid.NewGuid().ToString("N"));
 
-    public ServiceLogRetentionTests() => Directory.CreateDirectory(_directory);
+    public RendererLogRetentionTests() => Directory.CreateDirectory(_directory);
 
     public void Dispose()
     {
@@ -44,9 +44,9 @@ public sealed class ServiceLogRetentionTests : IDisposable
     [Fact]
     public void Files_older_than_the_retention_window_are_deleted()
     {
-        using var log = new ServiceLog(Path.Combine(_directory, CurrentLogName()));
+        using var log = new RendererLog(Path.Combine(_directory, CurrentLogName()));
 
-        var expired = CreateLogFile(DateTime.Now.AddDays(-(ServiceLog.RetentionDays + 1)));
+        var expired = CreateLogFile(DateTime.Now.AddDays(-(RendererLog.RetentionDays + 1)));
         var alsoExpired = CreateLogFile(DateTime.Now.AddDays(-30));
 
         log.DeleteExpiredFiles(log.FilePath);
@@ -58,10 +58,10 @@ public sealed class ServiceLogRetentionTests : IDisposable
     [Fact]
     public void Files_inside_the_window_are_kept()
     {
-        using var log = new ServiceLog(Path.Combine(_directory, CurrentLogName()));
+        using var log = new RendererLog(Path.Combine(_directory, CurrentLogName()));
 
         var recent = CreateLogFile(DateTime.Now.AddDays(-1));
-        var boundary = CreateLogFile(DateTime.Now.AddDays(-ServiceLog.RetentionDays));
+        var boundary = CreateLogFile(DateTime.Now.AddDays(-RendererLog.RetentionDays));
 
         log.DeleteExpiredFiles(log.FilePath);
 
@@ -73,7 +73,7 @@ public sealed class ServiceLogRetentionTests : IDisposable
     public void The_current_file_is_never_deleted()
     {
         var current = Path.Combine(_directory, CurrentLogName());
-        using var log = new ServiceLog(current);
+        using var log = new RendererLog(current);
 
         // Even with an old-looking name, the file being written must survive.
         var misnamed = CreateLogFile(DateTime.Now.AddDays(-100), "service-20000101.log");
@@ -87,7 +87,7 @@ public sealed class ServiceLogRetentionTests : IDisposable
     [Fact]
     public void Files_not_created_by_this_logger_are_left_alone()
     {
-        using var log = new ServiceLog(Path.Combine(_directory, CurrentLogName()));
+        using var log = new RendererLog(Path.Combine(_directory, CurrentLogName()));
 
         var foreign = Path.Combine(_directory, "notes.txt");
         var lookalike = Path.Combine(_directory, "service-backup.log");
@@ -103,7 +103,7 @@ public sealed class ServiceLogRetentionTests : IDisposable
     [Fact]
     public void An_empty_or_missing_directory_is_tolerated()
     {
-        using var log = new ServiceLog(Path.Combine(_directory, CurrentLogName()));
+        using var log = new RendererLog(Path.Combine(_directory, CurrentLogName()));
 
         // No directory configured (logging disabled) and a deleted directory must both be no-ops.
         log.DeleteExpiredFiles(null);
@@ -115,10 +115,10 @@ public sealed class ServiceLogRetentionTests : IDisposable
     [Fact]
     public void Retention_runs_when_the_log_starts()
     {
-        var expired = CreateLogFile(DateTime.Now.AddDays(-(ServiceLog.RetentionDays + 5)));
+        var expired = CreateLogFile(DateTime.Now.AddDays(-(RendererLog.RetentionDays + 5)));
         Assert.True(File.Exists(expired));
 
-        using var log = new ServiceLog(Path.Combine(_directory, CurrentLogName()));
+        using var log = new RendererLog(Path.Combine(_directory, CurrentLogName()));
 
         // Constructing the log already pruned the old file, without waiting for the first line.
         Assert.False(File.Exists(expired));
@@ -129,7 +129,7 @@ public sealed class ServiceLogRetentionTests : IDisposable
     {
         var current = Path.Combine(_directory, CurrentLogName());
 
-        using (var log = new ServiceLog(current))
+        using (var log = new RendererLog(current))
         {
             CreateLogFile(DateTime.Now.AddDays(-60));
             log.Write("hello");

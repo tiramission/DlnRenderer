@@ -1,6 +1,6 @@
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>Fullscreen geometry and monitor selection, independent of any real display.</summary>
 public class FullscreenGeometryTests

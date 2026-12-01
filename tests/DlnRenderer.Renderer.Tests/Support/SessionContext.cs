@@ -1,9 +1,9 @@
 using DlnRenderer.Core.Models;
 using DlnRenderer.Dlna;
 using DlnRenderer.Player.Mpv;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// A real libmpv player, a real overlay window and the session that drives them.

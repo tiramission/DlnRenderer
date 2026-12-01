@@ -1,7 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DlnRenderer.Core.Models;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 using DlnRenderer.Core.Network;
 using DlnRenderer.Services;
 using Microsoft.UI.Dispatching;

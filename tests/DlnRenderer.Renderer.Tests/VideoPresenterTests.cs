@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DlnRenderer.Core.Models;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// Drives the real presentation window and reads its state back from Win32.

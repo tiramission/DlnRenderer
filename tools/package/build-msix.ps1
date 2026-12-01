@@ -320,8 +320,8 @@ if ($makeappx) {
     # The renderer is a library inside the app. A second executable in the package means the merge
     # did not take effect, or a stale staging folder carried it along - both would leave the shipped
     # product running the old two-process design.
-    if (Test-Path -LiteralPath (Join-Path $extracted 'DlnRenderer.Service.exe')) {
-        throw "the package still contains DlnRenderer.Service.exe; the renderer is supposed to be a library inside the app"
+    if (Test-Path -LiteralPath (Join-Path $extracted 'DlnRenderer.Renderer.exe')) {
+        throw "the package still contains DlnRenderer.Renderer.exe; the renderer is supposed to be a library inside the app"
     }
 
     Write-Host "  package contents: single executable, libmpv and app icon all present" -ForegroundColor Green

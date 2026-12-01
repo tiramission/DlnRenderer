@@ -4,8 +4,8 @@
 组件的来源、许可证与获取对应源码的方式。
 
 - 仓库：[tiramission/DlnRenderer](https://github.com/tiramission/DlnRenderer)
-- 分发包内容：`DlnRenderer.exe`（UI）、`DlnRenderer.Service.exe`（后台服务）、
-  `libmpv-2.dll` 与 `libvlc\win-x64\`（随包的 native 二进制）、`Assets\`、`LICENSE`、`LICENSES\`、本文件。
+- 分发包内容：`DlnRenderer.exe`（单进程，含 UI 与渲染器）、`libmpv-2.dll` 与 `libvlc\win-x64\`
+  （随包的 native 二进制）、`Assets\`、`LICENSE`、`LICENSES\`、本文件。
 - 本项目代码的许可证：**GPL-2.0-or-later**，全文见 `LICENSE`。
 - 本文档中的每一条结论都注明了核对依据（上游许可证文件 URL 或本地二进制实测方式），
   不依赖记忆或第三方元数据。核对方法与日期见 §9。

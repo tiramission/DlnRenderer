@@ -35,9 +35,9 @@ if (-not $LogPath) {
 Write-Host "service log: $LogPath"
 
 # --- 1. the service must be running ----------------------------------------------------------
-$service = Get-Process DlnRenderer.Service -ErrorAction SilentlyContinue | Select-Object -First 1
+$service = Get-Process DlnRenderer.Renderer -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $service) {
-    Write-Host "DlnRenderer.Service is not running. Start it first." -ForegroundColor Red
+    Write-Host "DlnRenderer.Renderer is not running. Start it first." -ForegroundColor Red
     exit 1
 }
 

@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using DlnRenderer.Core.Models;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// Seeking, driven through the real session and the real player.

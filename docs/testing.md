@@ -598,7 +598,7 @@ pwsh tools/package/verify-service.ps1              # 体检
 | 检查项 | 结果 |
 | --- | --- |
 | 打包 + 签名 + 解包回验 | 通过，签名 `Valid (CN=AppPublisher)`，78.9 MB |
-| `Add-AppxPackage`（当前用户，无提权） | `Status: Ok`；`Get-Service DlnRenderer.Service` 无结果 |
+| `Add-AppxPackage`（当前用户，无提权） | `Status: Ok`；`Get-Service DlnRenderer.Renderer` 无结果 |
 | `verify-service.ps1` | 全部通过 |
 | UI 启动 | session 1，`Responding=True`，有窗口句柄，无 Application 1000 崩溃事件 |
 | 服务 | 由 UI 拉起，**session 1**（上一版是 session 0） |

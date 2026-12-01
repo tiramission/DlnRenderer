@@ -63,7 +63,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\DlnRenderer.Core\DlnRenderer.Core.csproj" />
-    <ProjectReference Include="..\DlnRenderer.Service\DlnRenderer.Service.csproj" />
+    <ProjectReference Include="..\DlnRenderer.Renderer\DlnRenderer.Renderer.csproj" />
   </ItemGroup>
 
   <!--

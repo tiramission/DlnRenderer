@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices;
 
-namespace DlnRenderer.Service.Hosting;
+namespace DlnRenderer.Renderer.Hosting;
 
 /// <summary>Enumerates the physical monitors attached to the desktop.</summary>
 /// <remarks>
 /// The service is DPI aware through its application manifest (see
-/// <c>DlnRenderer.Service.csproj</c>), so the rectangles returned here are physical pixels and can
+/// <c>DlnRenderer.Renderer.csproj</c>), so the rectangles returned here are physical pixels and can
 /// be handed to <c>SetWindowPos</c> unchanged.
 /// <para>
 /// Manifest rather than a runtime call: by the time <c>Main</c> runs, .NET startup has already

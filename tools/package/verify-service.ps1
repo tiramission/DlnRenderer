@@ -44,8 +44,8 @@ Write-Ok "installed $($package.PackageFullName) at $($package.InstallLocation)"
 
 # A leftover SCM registration from an earlier build would start a session-0 copy of the service
 # that steals the HTTP port and never shows video.
-$scm = Get-Service -Name 'DlnRenderer.Service' -ErrorAction SilentlyContinue
-if ($null -ne $scm) { Write-Bad 'a DlnRenderer.Service SCM service is registered; the package must be per-user' }
+$scm = Get-Service -Name 'DlnRenderer.Renderer' -ErrorAction SilentlyContinue
+if ($null -ne $scm) { Write-Bad 'a DlnRenderer.Renderer SCM service is registered; the package must be per-user' }
 else { Write-Ok 'no SCM service registered (per-user package)' }
 
 $manifest = Get-Content -LiteralPath (Join-Path $package.InstallLocation 'AppxManifest.xml') -Raw
@@ -108,9 +108,9 @@ else {
     Write-Bad "$(.Count) DlnRenderer processes are running; the merge left a second one"
 }
 
-$leftoverService = Get-Process -Name 'DlnRenderer.Service' -ErrorAction SilentlyContinue
+$leftoverService = Get-Process -Name 'DlnRenderer.Renderer' -ErrorAction SilentlyContinue
 if ($leftoverService) {
-    Write-Bad 'a DlnRenderer.Service process is still running; the package should no longer contain one'
+    Write-Bad 'a DlnRenderer.Renderer process is still running; the package should no longer contain one'
 }
 else {
     Write-Ok 'no separate renderer process'
@@ -139,9 +139,9 @@ else {
 
 if ($Stop) {
     Write-Step 'stopping'
-    Get-Process -Name 'DlnRenderer.Service', 'DlnRenderer' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name 'DlnRenderer.Renderer', 'DlnRenderer' -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 2
-    $left = Get-Process -Name 'DlnRenderer.Service', 'DlnRenderer' -ErrorAction SilentlyContinue
+    $left = Get-Process -Name 'DlnRenderer.Renderer', 'DlnRenderer' -ErrorAction SilentlyContinue
     if ($left) { Write-Bad 'processes remain after stop' } else { Write-Ok 'no leftover processes' }
 }
 

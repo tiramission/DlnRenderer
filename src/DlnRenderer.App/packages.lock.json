@@ -177,7 +177,7 @@
           "VideoLAN.LibVLC.Windows": "[3.0.24, )"
         }
       },
-      "dlnrenderer.service": {
+      "dlnrenderer.renderer": {
         "type": "Project",
         "dependencies": {
           "DlnRenderer.Core": "[0.4.2, )",

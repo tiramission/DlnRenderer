@@ -88,8 +88,8 @@ public class FirewallCoverageTests
         // WindowsApps\<version> changes on every upgrade, so only the file name can be matched.
         var exposure = Evaluate(
         [
-            Rule("UDP", "1900", @"C:\Program Files\WindowsApps\App_1.2.3.0_x64__abc\DlnRenderer.Service.exe"),
-            Rule("TCP", "18090", @"C:\Program Files\DlnRenderer\DlnRenderer.Service.exe"),
+            Rule("UDP", "1900", @"C:\Program Files\WindowsApps\App_1.2.3.0_x64__abc\DlnRenderer.Renderer.exe"),
+            Rule("TCP", "18090", @"C:\Program Files\DlnRenderer\DlnRenderer.Renderer.exe"),
         ]);
 
         Assert.True(exposure.IsOpen);

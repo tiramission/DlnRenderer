@@ -77,7 +77,7 @@ function Get-FileMap([string]$root) {
 function Invoke-Publish([string]$destination) {
     if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
 
-    $serviceProject = Join-Path $repoRoot 'src\DlnRenderer.Service\DlnRenderer.Service.csproj'
+    $serviceProject = Join-Path $repoRoot 'src\DlnRenderer.Renderer\DlnRenderer.Renderer.csproj'
     $appProject = Join-Path $repoRoot 'src\DlnRenderer.App\DlnRenderer.csproj'
 
     & dotnet publish $serviceProject -c $Configuration -a $Arch --self-contained false `

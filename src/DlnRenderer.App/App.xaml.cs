@@ -1,6 +1,6 @@
 using DlnRenderer.Core.Models;
 using DlnRenderer.Core.Settings;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 using DlnRenderer.Services;
 using Microsoft.UI.Xaml;
 
@@ -55,7 +55,7 @@ public partial class App : Application
     /// description, SSDP state, rejected media), and losing it would make a failed cast
     /// undiagnosable.
     /// </summary>
-    private static ServiceLog? _rendererLog;
+    private static RendererLog? _rendererLog;
 
     internal static TrayIcon? Tray { get; private set; }
 
@@ -114,7 +114,7 @@ public partial class App : Application
     {
         try
         {
-            _rendererLog ??= new ServiceLog(ServicePaths.NewLogFile());
+            _rendererLog ??= new RendererLog(RendererPaths.NewLogFile());
             Renderer = await RendererHost.StartAsync(Settings, WriteRendererLog).ConfigureAwait(true);
 
             if (Renderer.Session is { } session)
@@ -183,7 +183,7 @@ public partial class App : Application
 
         try
         {
-            _rendererLog ??= new ServiceLog(ServicePaths.NewLogFile());
+            _rendererLog ??= new RendererLog(RendererPaths.NewLogFile());
             Renderer = await RendererHost.StartAsync(Settings, WriteRendererLog).ConfigureAwait(true);
         }
         catch (Exception ex)

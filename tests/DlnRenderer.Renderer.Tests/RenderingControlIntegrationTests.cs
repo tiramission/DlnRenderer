@@ -5,10 +5,10 @@ using DlnRenderer.Dlna;
 using DlnRenderer.Dlna.Gena;
 using DlnRenderer.Dlna.Soap;
 using DlnRenderer.Player.Mpv;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 using DlnRenderer.Tests.Support;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// Volume and mute driven through the real session and real libmpv, observed by GENA subscribers.

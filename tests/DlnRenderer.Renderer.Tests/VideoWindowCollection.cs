@@ -5,7 +5,7 @@ using Xunit;
 // assertions flaky, so the collection is serialised explicitly.
 [assembly: CollectionBehavior(DisableTestParallelization = false)]
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// Collection for everything that owns a real Win32 window.

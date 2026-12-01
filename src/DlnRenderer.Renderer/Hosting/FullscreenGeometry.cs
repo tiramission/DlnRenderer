@@ -1,6 +1,6 @@
 using System;
 
-namespace DlnRenderer.Service.Hosting;
+namespace DlnRenderer.Renderer.Hosting;
 
 /// <summary>A rectangle in physical screen pixels.</summary>
 public readonly record struct ScreenBounds(int Left, int Top, int Right, int Bottom)

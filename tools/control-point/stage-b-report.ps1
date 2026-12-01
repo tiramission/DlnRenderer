@@ -35,7 +35,7 @@ try {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 } catch { }
 
-function Resolve-ServiceLog([string]$path) {
+function Resolve-RendererLog([string]$path) {
     if (-not $path) {
         $path = Join-Path $env:LOCALAPPDATA "DlnRenderer\logs"
     }
@@ -107,7 +107,7 @@ function Add-Seen($client, [datetime]$timestamp) {
     if ($null -eq $client.LastSeen -or $timestamp -gt $client.LastSeen) { $client.LastSeen = $timestamp }
 }
 
-$logFile = Resolve-ServiceLog $LogPath
+$logFile = Resolve-RendererLog $LogPath
 
 $allLines = Get-Content -LiteralPath $logFile -Encoding utf8
 $scopeLine = 0

@@ -1,7 +1,7 @@
 using DlnRenderer.Core.Models;
-using DlnRenderer.Service.Hosting;
+using DlnRenderer.Renderer.Hosting;
 
-namespace DlnRenderer.Service.Tests;
+namespace DlnRenderer.Renderer.Tests;
 
 /// <summary>
 /// Window lifecycle decisions: show on play, stay up while paused, come down on stop, end or error.
