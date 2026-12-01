@@ -57,6 +57,9 @@ public partial class App : Application
     /// </summary>
     private static RendererLog? _rendererLog;
 
+    /// <summary>The fullscreen picture window, while one is open. Owned here so it outlives page navigation.</summary>
+    private static StillImageWindow? _stillImageWindow;
+
     internal static TrayIcon? Tray { get; private set; }
 
     /// <summary>True once the user asked to exit; the window must then really close.</summary>
@@ -155,6 +158,64 @@ public partial class App : Application
     public static void ReloadSettings() => Settings = SettingsStore.Load();
 
     /// <summary>
+    /// Shows a cast picture in its own fullscreen window, reusing the window if it is already open.
+    /// </summary>
+    /// <remarks>
+    /// Reusing the window matters for a slideshow-like sequence of casts: destroying and recreating a
+    /// window for every picture makes the screen flash black between them.
+    /// </remarks>
+    public static void ShowStillImageFullscreen(Uri pictureUri)
+    {
+        if (IsExiting || !DispatcherQueue.HasThreadAccess)
+        {
+            return;
+        }
+
+        if (_stillImageWindow is { } open)
+        {
+            open.Show(pictureUri);
+            open.BringToFront();
+            return;
+        }
+
+        try
+        {
+            var window = new StillImageWindow();
+            window.Closed += (_, _) => _stillImageWindow = null;
+            window.Show(pictureUri);
+            window.BringToFront();
+            _stillImageWindow = window;
+        }
+        catch (Exception ex)
+        {
+            // A fullscreen window that cannot be created must not take the cast down with it: the
+            // picture is still on the main window.
+            DiagnosticsLog.Write($"fullscreen picture window failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Closes the fullscreen picture window, if one is open.</summary>
+    public static void HideStillImageFullscreen()
+    {
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            return;
+        }
+
+        var window = _stillImageWindow;
+        _stillImageWindow = null;
+
+        try
+        {
+            window?.Close();
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsLog.Write($"fullscreen picture window close failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// Re-advertises the device under a new name without restarting the player.
     /// </summary>
     /// <remarks>
@@ -241,6 +302,8 @@ public partial class App : Application
         }
 
         IsExiting = true;
+
+        HideStillImageFullscreen();
 
         Tray?.Dispose();
         Tray = null;

@@ -234,18 +234,12 @@
                                     Content="窗口"
                                     GroupName="DisplayMode"
                                     IsChecked="{x:Bind ViewModel.IsEmbeddedMode, Mode=TwoWay}" />
-                                <!--
-                                    Disabled until fullscreen is finished. It is a real setting with a
-                                    persisted value, so leaving the button live would promise something
-                                    the player does not do yet.
-                                -->
                                 <RadioButton
-                                    AutomationProperties.Name="全屏（待实现）"
+                                    AutomationProperties.Name="全屏"
                                     Content="全屏"
                                     GroupName="DisplayMode"
                                     IsChecked="{x:Bind ViewModel.IsFullscreenMode, Mode=TwoWay}"
-                                    IsEnabled="False"
-                                    ToolTipService.ToolTip="尚未实现，将在后续版本提供" />
+                                    ToolTipService.ToolTip="投图片时用独立窗口铺满屏幕，按 Esc 或点右下角按钮退出" />
                             </StackPanel>
                         </Grid>
                     </StackPanel>

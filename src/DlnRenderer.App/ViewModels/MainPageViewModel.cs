@@ -607,6 +607,19 @@ public sealed class MainPageViewModel : ObservableObject, IDisposable
         // returns the cached instance when the URI has not changed.
         OnPropertyChanged(nameof(ImageSource));
 
+        // The fullscreen window follows what is actually on screen, not merely what was loaded. After
+        // Stop the medium is still recorded, so IsStillImage alone stays true and the window would
+        // never close; ShowsVideo is what drops to false there.
+        var wantsFullscreen = _app.Settings.DisplayMode == DisplayMode.Fullscreen;
+        if (wantsFullscreen && stillImage && ShowsVideo && _mediaUri is { } pictureUri)
+        {
+            _app.ShowStillImageFullscreen(pictureUri);
+        }
+        else
+        {
+            _app.HideStillImageFullscreen();
+        }
+
         PositionText = Format(status.Position);
         DurationText = status.Duration is { } duration ? Format(duration) : "00:00";
         PositionSeconds = status.Position.TotalSeconds;

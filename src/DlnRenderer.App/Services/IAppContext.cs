@@ -48,6 +48,18 @@ public interface IAppContext
     /// <returns>True when the new name is being advertised.</returns>
     Task<bool> RenameDeviceAsync(string name);
 
+    /// <summary>
+    /// Shows a cast picture in its own fullscreen window, or updates the one already open.
+    /// </summary>
+    /// <remarks>
+    /// The window belongs to the application, not to the page: it must survive navigating away from
+    /// the player page, and it must close when the cast ends even if the page is not on screen.
+    /// </remarks>
+    void ShowStillImageFullscreen(Uri pictureUri);
+
+    /// <summary>Closes the fullscreen picture window, if one is open.</summary>
+    void HideStillImageFullscreen();
+
     /// <summary>Stops the renderer and exits the application.</summary>
     Task ExitApplicationAsync();
 

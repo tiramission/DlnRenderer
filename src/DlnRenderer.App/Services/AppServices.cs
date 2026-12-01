@@ -34,6 +34,10 @@ internal sealed class AppServices : IAppContext
 
     public Task<bool> RenameDeviceAsync(string name) => App.RenameDeviceAsync(name);
 
+    public void ShowStillImageFullscreen(Uri pictureUri) => App.ShowStillImageFullscreen(pictureUri);
+
+    public void HideStillImageFullscreen() => App.HideStillImageFullscreen();
+
     public Task ExitApplicationAsync() => App.ExitApplicationAsync();
 
 }

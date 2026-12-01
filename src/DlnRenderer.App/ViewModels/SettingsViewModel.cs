@@ -54,13 +54,7 @@ public sealed class SettingsViewModel : ObservableObject
         _deviceName = settings.DeviceName;
         _startWithWindows = settings.StartWithWindows;
         _closeToTray = settings.CloseToTray;
-        // A settings file written by 0.5.0 can say Fullscreen. Fullscreen is not implemented in
-        // this version and the option is disabled, so showing it as selected would claim a state
-        // the player is not in. The value on disk is left alone: it is not this page's to rewrite,
-        // and a later version can honour it.
-        _displayMode = settings.DisplayMode == DisplayMode.Fullscreen
-            ? DisplayMode.Embedded
-            : settings.DisplayMode;
+        _displayMode = settings.DisplayMode;
     }
 
     public string DeviceName
@@ -354,7 +348,6 @@ public sealed class SettingsViewModel : ObservableObject
             // baked into the advertisement - but not the player: a cast that is running keeps
             // running, because the session that owns playback is left alone.
             var renamed = await _app.RenameDeviceAsync(settings.DeviceName).ConfigureAwait(true);
-            await ApplyDisplayModeAsync(settings.DisplayMode).ConfigureAwait(true);
 
             NotifyDirty();
             Show(
@@ -420,22 +413,7 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     /// <summary>Maps a persisted mode to the one this version can actually show.</summary>
-    private static DisplayMode Normalise(DisplayMode mode)
-        => mode == DisplayMode.Fullscreen ? DisplayMode.Embedded : mode;
-
-    /// <summary>
-    /// Applies the display mode to the running window.
-    /// </summary>
-    /// <remarks>
-    /// Nothing to do: the picture is a XAML element whose position comes from the layout, so the page
-    /// reads the mode on its next layout pass. There used to be a native window that had to be told
-    /// where to go.
-    /// </remarks>
-    private Task ApplyDisplayModeAsync(DisplayMode mode)
-    {
-        _ = mode;
-        return Task.CompletedTask;
-    }
+    private static DisplayMode Normalise(DisplayMode mode) => mode;
 
     public void DismissStatus() => HasStatus = false;
 
