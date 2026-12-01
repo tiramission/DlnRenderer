@@ -32,7 +32,6 @@ public sealed class RendererHost : IAsyncDisposable
     private const int DefaultHttpPort = 18090;
 
     private readonly Action<string> _log;
-    private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private VideoPresenter? _presenter;
     private IMediaPlayer? _player;
@@ -203,7 +202,6 @@ public sealed class RendererHost : IAsyncDisposable
         await DisposeOneAsync(_player).ConfigureAwait(false);
         await DisposeOneAsync(_presenter).ConfigureAwait(false);
 
-        _stopped.TrySetResult();
         _log("renderer stopped");
     }
 

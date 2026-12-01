@@ -1,4 +1,4 @@
-using DlnRenderer.Core.Models;
+namespace DlnRenderer.Core.Models;
 
 /// <summary>
 /// Where the video picture may be drawn, as decided by the page that owns the layout.

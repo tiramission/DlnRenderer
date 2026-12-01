@@ -169,7 +169,7 @@ public static class ServicePaths
     /// Root for state that must survive restarts: the device UUID and the logs.
     /// </summary>
     /// <remarks>
-    /// Always the per-user <c>%LOCALAPPDATA%DlnRenderer</c>. It used to branch on session 0 so a
+    /// Always the per-user <c>%LOCALAPPDATA%\DlnRenderer</c>. It used to branch on session 0 so a
     /// service registered by hand with <c>sc create</c> would write to <c>%ProgramData%</c>; the
     /// renderer now runs inside the UI process, which is always an interactive session, so the
     /// branch had no reachable state left to serve.
