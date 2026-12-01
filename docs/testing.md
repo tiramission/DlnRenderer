@@ -221,6 +221,11 @@ soap action GetTransportInfo from 192.168.1.72   (控制端持续轮询)
 
 暂停的判定特意读两次位置：状态字段说 PAUSED、位置却还在走，那不是暂停。
 
+**裸 SOAP（不带 DIDL）必须单独测。** 2026-12-01 发现：控制端不发 `CurrentURIMetaData` 时，
+媒体类型无法从 MIME 判断，界面一直停在待机面板——而播放本身正常。开发期的投屏脚本一直
+带元数据，所以这条路径直到装成 MSIX 后用手写裸请求才暴露。上面的脚本走的是带元数据的路径；
+验证「无元数据也能出画面」要用不带 DIDL 的 `SetAVTransportURI`。
+
 `tools/control-point/renderer-check.ps1` 通过 SOAP 驱动真实渲染器：
 
 | 阶段 | 断言 |

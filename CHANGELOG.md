@@ -76,6 +76,11 @@ GitHub Release 说明，因此**本文件是发布说明的唯一来源**——�
 
 ### 修复
 
+- **没有 DIDL 元数据的投屏只有声音没有画面。** 控制端可以不发 `CurrentURIMetaData`，
+  这时没有 MIME 类型可判断，媒体类型停在 `Unknown`，页面因此一直显示待机面板——而播放
+  本身是正常的（状态 PLAYING、进度在走）。开发期一直用带元数据的脚本投屏，所以没发现；
+  装成 MSIX 后用手写的裸 SOAP 请求才暴露。修复：源打开后用
+  `PlaybackSession.NaturalVideoWidth/Height` 判断真实流构成，检测结果优先于声明的 MIME。
 - **投屏时界面一直停在待机页。** `MainPageViewModel` 的 dispatch 委托在播放器线程上调用
   `DispatcherQueue.GetForCurrentThread()`，拿到 null，所有状态更新被静默丢弃。旧实现里画面在
   原生窗口里自己动，所以这个缺陷看不出来；画面搬进 XAML 后立刻暴露。改为在构造时（UI 线程）

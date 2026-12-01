@@ -50,6 +50,16 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
     /// </remarks>
     private bool _ended;
 
+    /// <summary>
+    /// What Media Foundation actually opened, once it opened something.
+    /// </summary>
+    /// <remarks>
+    /// Kept separately from the declared MIME type: the declaration can be missing (no DIDL) or wrong,
+    /// and only the opened source is authoritative. Reset on every load so a stale verdict from the
+    /// previous medium cannot leak into the next one.
+    /// </remarks>
+    private MediaKind _detectedKind = MediaKind.Unknown;
+
     /// <summary>Position the medium had before Stop, so a later Play can report it.</summary>
     private TimeSpan _position;
 
@@ -136,6 +146,7 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
             _error = null;
             _position = TimeSpan.Zero;
             _ended = false;
+            _detectedKind = MediaKind.Unknown;
         }
 
         // Announce the transition before the source is created: Media Opened can be raised before
@@ -283,9 +294,40 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
         lock (_gate)
         {
             _error = null;
+
+            // The control point does not always send DIDL metadata: a bare SetAVTransportURI with
+            // an empty CurrentURIMetaData is legal, and then there is no MIME type to judge from.
+            // Media Foundation does know the real stream composition once the source is open, so
+            // that is used to fill the gap. Without this a cast played fine but showed no picture,
+            // because the page hides the element whenever the medium is not known to be video.
+            _detectedKind = DetectKind();
         }
 
         Publish(urgent: true);
+    }
+
+    /// <summary>
+    /// Reads the stream composition Media Foundation actually opened.
+    /// </summary>
+    /// <remarks>
+    /// <c>MediaPlayer.VideoFrameAvailable</c> is not usable here (it needs frame-server mode), so this
+    /// asks the playback session for its natural size instead: a video track has one, an audio-only
+    /// stream reports zero. That is enough to tell the two apart, which is all the UI needs.
+    /// </remarks>
+    private MediaKind DetectKind()
+    {
+        try
+        {
+            return _player.PlaybackSession.NaturalVideoWidth > 0
+                && _player.PlaybackSession.NaturalVideoHeight > 0
+                ? MediaKind.Video
+                : MediaKind.Audio;
+        }
+        catch (Exception)
+        {
+            // A session that is mid-teardown throws; leaving the kind alone is the safe answer.
+            return MediaKind.Unknown;
+        }
     }
 
     private void OnMediaFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args)
@@ -399,7 +441,7 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
         {
             State = _publisher.State,
             Media = media,
-            MediaKind = media is null ? MediaKind.Unknown : KindOf(media),
+            MediaKind = ResolveKind(media),
             Position = position < TimeSpan.Zero ? TimeSpan.Zero : position,
             Duration = duration > TimeSpan.Zero ? duration : null,
             Volume = (int)Math.Round(Math.Clamp(_player.Volume, 0.0, 1.0) * 100),
@@ -417,6 +459,30 @@ public sealed class MediaFoundationPlayer : IMediaPlayer
     /// declared MIME type keeps that decision available before the first frame, and a wrong guess
     /// costs a wrong standby panel rather than a broken cast.
     /// </remarks>
+    /// <summary>
+    /// What kind of medium this is: what Media Foundation opened, falling back to what the control
+    /// point declared.
+    /// </summary>
+    /// <remarks>
+    /// The detected value wins because it describes the actual streams. The declared MIME type is the
+    /// only thing available before the source opens, so it stays as the fallback - and it is also what
+    /// decides the still-image case, where nothing opens at all.
+    /// </remarks>
+    private MediaKind ResolveKind(MediaInfo? media)
+    {
+        if (media is null)
+        {
+            return MediaKind.Unknown;
+        }
+
+        if (_detectedKind != MediaKind.Unknown)
+        {
+            return _detectedKind;
+        }
+
+        return KindOf(media);
+    }
+
     private static MediaKind KindOf(MediaInfo media)
     {
         var mime = media.MimeType;
